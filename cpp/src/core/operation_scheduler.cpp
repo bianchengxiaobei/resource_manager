@@ -97,6 +97,7 @@ std::size_t OperationScheduler::Update(std::chrono::nanoseconds budget) {
         for (auto it = entries_.begin(); it != entries_.end();) {
             if (it->operation && it->operation->IsDone()) {
                 it->operation->SetChildObserver({});
+                scheduled_.erase(it->operation.get());
                 completed.push_back(std::move(it->operation));
                 it = entries_.erase(it);
             } else {
