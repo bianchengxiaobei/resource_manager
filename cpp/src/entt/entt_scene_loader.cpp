@@ -195,6 +195,9 @@ const EnttComponentRegistry& StandardEnttComponentRegistry() {
                                 result.Register<parcel::scene::AudioListenerComponent>() &&
                                 result.Register<parcel::scene::RigidBodyComponent>() &&
                                 result.Register<parcel::scene::ColliderComponent>() &&
+                                result.Register<parcel::scene::CharacterControllerComponent>() &&
+                                result.Register<parcel::scene::JointComponent>() &&
+                                result.Register<parcel::scene::WheeledVehicleComponent>() &&
                                 result.Register<parcel::scene::ScriptComponent>();
         PARCEL_VERIFY(registered);
         return result;

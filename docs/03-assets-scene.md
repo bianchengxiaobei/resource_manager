@@ -328,6 +328,9 @@ struct AnimationChannel {
 | AudioListenerComponent | enabled |
 | RigidBodyComponent | motion type / mass / drag / angularDrag / gravity / constraints / interpolation |
 | ColliderComponent | shape / size / offset / trigger / friction / restitution / layer / mask |
+| CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
+| JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
+| WheeledVehicleComponent | chassis entity / wheels / suspension / steering / up / forward / pitch-roll angle / engine torque |
 | ScriptComponent | language / script GUID / class/module / enabled / property bag |
 | AnimationPlayerComponent | animation clip GUID list |
 | SkinComponent | joint SceneEntityId list + inverse bind matrices |
@@ -508,6 +511,9 @@ ComponentChunk:
 | 15 | MorphComponent | 1 |
 | 16 | AudioSourceMixComponent | 1 |
 | 17 | AudioReverbZoneComponent | 1 |
+| 18 | CharacterControllerComponent | 1 |
+| 19 | JointComponent | 1 |
+| 20 | WheeledVehicleComponent | 1 |
 
 - `ComponentCodec<T>` 提供类型、名称、schema_version、`Encode`、`Decode`。
 - `ComponentRegistry` 接受自定义 `ComponentTypeInfo`，可附加

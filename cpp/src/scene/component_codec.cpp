@@ -758,6 +758,115 @@ ComponentCodec<ColliderComponent>::Decode(std::span<const std::byte> payload) {
 }
 
 Result<std::vector<std::byte>>
+ComponentCodec<CharacterControllerComponent>::Encode(const CharacterControllerComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteF32(value.radius));
+    PARCEL_TRY(writer.WriteF32(value.height));
+    PARCEL_TRY(writer.WriteF32(value.mass));
+    PARCEL_TRY(writer.WriteF32(value.max_strength));
+    PARCEL_TRY(writer.WriteF32(value.max_slope_angle));
+    PARCEL_TRY(writer.WriteU32(value.mask));
+    PARCEL_TRY(writer.WriteBool(value.use_gravity));
+    return writer.Release();
+}
+
+Result<CharacterControllerComponent>
+ComponentCodec<CharacterControllerComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    CharacterControllerComponent value;
+    PARCEL_TRY_ASSIGN(value.radius, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.height, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.mass, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_strength, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_slope_angle, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.mask, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.use_gravity, reader.ReadBool());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<JointComponent>::Encode(const JointComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU64(value.connected.value));
+    PARCEL_TRY(WriteEnum(writer, value.kind));
+    PARCEL_TRY(serialize::WriteVec3(writer, value.anchor_a));
+    PARCEL_TRY(serialize::WriteVec3(writer, value.anchor_b));
+    PARCEL_TRY(serialize::WriteVec3(writer, value.axis));
+    PARCEL_TRY(writer.WriteF32(value.min_distance));
+    PARCEL_TRY(writer.WriteF32(value.max_distance));
+    PARCEL_TRY(writer.WriteF32(value.min_angle));
+    PARCEL_TRY(writer.WriteF32(value.max_angle));
+    return writer.Release();
+}
+
+Result<JointComponent>
+ComponentCodec<JointComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    JointComponent value;
+    PARCEL_TRY_ASSIGN(value.connected.value, reader.ReadU64());
+    PARCEL_TRY_ASSIGN(value.kind, ReadEnum<JointKind>(reader, 2));
+    PARCEL_TRY_ASSIGN(value.anchor_a, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.anchor_b, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.axis, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.min_distance, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_distance, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.min_angle, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_angle, reader.ReadF32());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<WheeledVehicleComponent>::Encode(const WheeledVehicleComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU64(value.chassis.value));
+    if (value.wheels.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return MakeError(ErrorCode::InvalidArgument, "too many vehicle wheels");
+    }
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.wheels.size())));
+    for (const WheeledVehicleWheelComponent& wheel : value.wheels) {
+        PARCEL_TRY(serialize::WriteVec3(writer, wheel.position));
+        PARCEL_TRY(writer.WriteF32(wheel.radius));
+        PARCEL_TRY(writer.WriteF32(wheel.width));
+        PARCEL_TRY(writer.WriteF32(wheel.suspension_min_length));
+        PARCEL_TRY(writer.WriteF32(wheel.suspension_max_length));
+        PARCEL_TRY(writer.WriteBool(wheel.steerable));
+    }
+    PARCEL_TRY(serialize::WriteVec3(writer, value.up));
+    PARCEL_TRY(serialize::WriteVec3(writer, value.forward));
+    PARCEL_TRY(writer.WriteF32(value.max_pitch_roll_angle));
+    PARCEL_TRY(writer.WriteF32(value.max_engine_torque));
+    return writer.Release();
+}
+
+Result<WheeledVehicleComponent>
+ComponentCodec<WheeledVehicleComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    WheeledVehicleComponent value;
+    PARCEL_TRY_ASSIGN(value.chassis.value, reader.ReadU64());
+    PARCEL_TRY_DECL(std::uint32_t, wheel_count,
+                    ReadEntryCount(reader, 29, "vehicle wheel"));
+    value.wheels.reserve(wheel_count);
+    for (std::uint32_t i = 0; i < wheel_count; ++i) {
+        WheeledVehicleWheelComponent wheel;
+        PARCEL_TRY_ASSIGN(wheel.position, serialize::ReadVec3(reader));
+        PARCEL_TRY_ASSIGN(wheel.radius, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.width, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.suspension_min_length, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.suspension_max_length, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.steerable, reader.ReadBool());
+        value.wheels.push_back(wheel);
+    }
+    PARCEL_TRY_ASSIGN(value.up, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.forward, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.max_pitch_roll_angle, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_engine_torque, reader.ReadF32());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
 ComponentCodec<ScriptComponent>::Encode(const ScriptComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(WriteEnum(writer, value.language));
@@ -905,6 +1014,14 @@ ComponentRegistry StandardRegistry() {
          kStandardComponentSchemaVersion, CollectRigidBody});
     add({kColliderComponentType, std::string(ComponentCodec<ColliderComponent>::type_name),
          kStandardComponentSchemaVersion, CollectCollider});
+    add({kCharacterControllerComponentType,
+         std::string(ComponentCodec<CharacterControllerComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kJointComponentType, std::string(ComponentCodec<JointComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kWheeledVehicleComponentType,
+         std::string(ComponentCodec<WheeledVehicleComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
     add({kScriptComponentType, std::string(ComponentCodec<ScriptComponent>::type_name),
          kStandardComponentSchemaVersion, CollectScript});
     return registry;

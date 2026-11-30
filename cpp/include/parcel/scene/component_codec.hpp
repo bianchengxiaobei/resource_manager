@@ -143,6 +143,30 @@ template <> struct ComponentCodec<ColliderComponent> {
     static Result<ColliderComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<CharacterControllerComponent> {
+    static constexpr ComponentTypeId type_id = kCharacterControllerComponentType;
+    static constexpr std::string_view type_name = "CharacterControllerComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const CharacterControllerComponent& value);
+    static Result<CharacterControllerComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<JointComponent> {
+    static constexpr ComponentTypeId type_id = kJointComponentType;
+    static constexpr std::string_view type_name = "JointComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const JointComponent& value);
+    static Result<JointComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<WheeledVehicleComponent> {
+    static constexpr ComponentTypeId type_id = kWheeledVehicleComponentType;
+    static constexpr std::string_view type_name = "WheeledVehicleComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const WheeledVehicleComponent& value);
+    static Result<WheeledVehicleComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <> struct ComponentCodec<ScriptComponent> {
     static constexpr ComponentTypeId type_id = kScriptComponentType;
     static constexpr std::string_view type_name = "ScriptComponent";

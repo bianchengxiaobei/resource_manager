@@ -30,6 +30,9 @@ inline constexpr ComponentTypeId kSkinComponentType = 14;
 inline constexpr ComponentTypeId kMorphComponentType = 15;
 inline constexpr ComponentTypeId kAudioSourceMixComponentType = 16;
 inline constexpr ComponentTypeId kAudioReverbZoneComponentType = 17;
+inline constexpr ComponentTypeId kCharacterControllerComponentType = 18;
+inline constexpr ComponentTypeId kJointComponentType = 19;
+inline constexpr ComponentTypeId kWheeledVehicleComponentType = 20;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
 inline constexpr std::uint32_t kMaxMorphWeights = 256;
@@ -313,6 +316,35 @@ struct ColliderComponent {
     friend bool operator==(const ColliderComponent&, const ColliderComponent&) = default;
 };
 
+struct CharacterControllerComponent {
+    float radius = 0.4f;
+    float height = 1.8f;
+    float mass = 70.0f;
+    float max_strength = 100.0f;
+    float max_slope_angle = 50.0f;
+    std::uint32_t mask = 0xffffffffU;
+    bool use_gravity = true;
+
+    friend bool operator==(const CharacterControllerComponent&,
+                           const CharacterControllerComponent&) = default;
+};
+
+enum class JointKind : std::uint8_t { Fixed, Hinge, Distance };
+
+struct JointComponent {
+    SceneEntityId connected;
+    JointKind kind = JointKind::Fixed;
+    Vec3 anchor_a{};
+    Vec3 anchor_b{};
+    Vec3 axis{0.0f, 1.0f, 0.0f};
+    float min_distance = -1.0f;
+    float max_distance = -1.0f;
+    float min_angle = -3.14159265f;
+    float max_angle = 3.14159265f;
+
+    friend bool operator==(const JointComponent&, const JointComponent&) = default;
+};
+
 enum class ScriptLanguage : std::uint8_t { CSharp, Lua, Native };
 enum class PropertyType : std::uint8_t { Bool, Int, Float, String, Vec2, Vec3, Vec4, Guid };
 
@@ -335,6 +367,30 @@ struct PropertyBag {
     std::vector<ScriptProperty> properties;
 
     friend bool operator==(const PropertyBag&, const PropertyBag&) = default;
+};
+
+struct WheeledVehicleWheelComponent {
+    Vec3 position{};
+    float radius = 0.3f;
+    float width = 0.1f;
+    float suspension_min_length = 0.15f;
+    float suspension_max_length = 0.5f;
+    bool steerable = false;
+
+    friend bool operator==(const WheeledVehicleWheelComponent&,
+                           const WheeledVehicleWheelComponent&) = default;
+};
+
+struct WheeledVehicleComponent {
+    SceneEntityId chassis;
+    std::vector<WheeledVehicleWheelComponent> wheels;
+    Vec3 up{0.0f, 1.0f, 0.0f};
+    Vec3 forward{0.0f, 0.0f, 1.0f};
+    float max_pitch_roll_angle = 0.7f;
+    float max_engine_torque = 500.0f;
+
+    friend bool operator==(const WheeledVehicleComponent&,
+                           const WheeledVehicleComponent&) = default;
 };
 
 struct ScriptComponent {

@@ -185,6 +185,36 @@ TEST_CASE("standard component codecs round-trip") {
           nullptr);
     CheckComponentRoundTrip(parcel::scene::RigidBodyComponent{});
     CheckComponentRoundTrip(ColliderComponent{});
+    CheckComponentRoundTrip(parcel::scene::CharacterControllerComponent{});
+    parcel::scene::JointComponent joint;
+    joint.connected = SceneEntityId{2};
+    joint.kind = parcel::scene::JointKind::Hinge;
+    joint.anchor_a = {1.0f, 2.0f, 3.0f};
+    joint.anchor_b = {4.0f, 5.0f, 6.0f};
+    joint.axis = {0.0f, 1.0f, 0.0f};
+    joint.min_distance = 0.5f;
+    joint.max_distance = 2.0f;
+    joint.min_angle = -0.25f;
+    joint.max_angle = 0.75f;
+    CheckComponentRoundTrip(joint);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kJointComponentType) != nullptr);
+    parcel::scene::WheeledVehicleComponent vehicle;
+    vehicle.chassis = SceneEntityId{2};
+    vehicle.wheels.resize(2);
+    vehicle.wheels[0].position = {-0.8f, 0.0f, 1.0f};
+    vehicle.wheels[0].radius = 0.3f;
+    vehicle.wheels[0].width = 0.2f;
+    vehicle.wheels[0].suspension_min_length = 0.15f;
+    vehicle.wheels[0].suspension_max_length = 0.45f;
+    vehicle.wheels[0].steerable = true;
+    vehicle.wheels[1].position = {0.8f, 0.0f, 1.0f};
+    vehicle.up = {0.0f, 1.0f, 0.0f};
+    vehicle.forward = {0.0f, 0.0f, 1.0f};
+    vehicle.max_pitch_roll_angle = 0.5f;
+    vehicle.max_engine_torque = 400.0f;
+    CheckComponentRoundTrip(vehicle);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kWheeledVehicleComponentType) !=
+          nullptr);
     parcel::scene::ScriptComponent script;
     script.class_name = "Player";
     script.properties.properties.push_back(
