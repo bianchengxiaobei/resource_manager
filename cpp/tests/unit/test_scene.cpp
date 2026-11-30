@@ -3,6 +3,7 @@
 #include "parcel/scene/component_codec.hpp"
 #include "parcel/scene/scene_data.hpp"
 #include "parcel/scene/scene_loader.hpp"
+#include "parcel/serialize/math_io.hpp"
 
 #include <limits>
 #include <string>
@@ -184,7 +185,44 @@ TEST_CASE("standard component codecs round-trip") {
     CHECK(StandardComponentRegistry().Find(parcel::scene::kAudioReverbZoneComponentType) !=
           nullptr);
     CheckComponentRoundTrip(parcel::scene::RigidBodyComponent{});
-    CheckComponentRoundTrip(ColliderComponent{});
+    ColliderComponent collider;
+    collider.shape = parcel::scene::ColliderShape::ConvexHull;
+    CheckComponentRoundTrip(collider);
+    parcel::scene::MeshCollisionSettingsComponent collision_settings;
+    collision_settings.double_sided = true;
+    collision_settings.convex = true;
+    collision_settings.walkable = true;
+    CheckComponentRoundTrip(collision_settings);
+    CHECK(StandardComponentRegistry().Find(
+              parcel::scene::kMeshCollisionSettingsComponentType) != nullptr);
+    parcel::scene::CompoundColliderComponent compound;
+    compound.parts.resize(4);
+    compound.parts[0].shape = parcel::scene::CompoundPartShape::Box;
+    compound.parts[0].center = {1.0f, 2.0f, 3.0f};
+    compound.parts[0].rotation = {0.0f, 0.3826834f, 0.0f, 0.9238795f};
+    compound.parts[0].size = {1.0f, 2.0f, 3.0f};
+    compound.parts[1].shape = parcel::scene::CompoundPartShape::Sphere;
+    compound.parts[1].center = {-1.0f, 0.5f, 0.0f};
+    compound.parts[1].size = {0.5f, 0.5f, 0.5f};
+    compound.parts[2].shape = parcel::scene::CompoundPartShape::Capsule;
+    compound.parts[2].center = {0.0f, -0.5f, 0.0f};
+    compound.parts[2].size = {0.4f, 1.5f, 0.4f};
+    compound.parts[3].shape = parcel::scene::CompoundPartShape::ConvexHull;
+    compound.parts[3].center = {2.0f, 0.0f, 0.0f};
+    compound.parts[3].size = {1.0f, 1.0f, 1.0f};
+    compound.parts[3].vertices = {{-0.5f, -0.5f, -0.5f},
+                                  {0.5f, -0.5f, -0.5f},
+                                  {0.0f, 0.5f, -0.5f},
+                                  {0.0f, 0.0f, 0.5f}};
+    compound.revision = 7;
+    compound.trigger = true;
+    compound.friction = 0.25f;
+    compound.restitution = 0.4f;
+    compound.layer = 3;
+    compound.mask = 0x00ffU;
+    CheckComponentRoundTrip(compound);
+    CHECK(StandardComponentRegistry().Find(
+              parcel::scene::kCompoundColliderComponentType) != nullptr);
     CheckComponentRoundTrip(parcel::scene::CharacterControllerComponent{});
     parcel::scene::JointComponent joint;
     joint.connected = SceneEntityId{2};
@@ -208,18 +246,85 @@ TEST_CASE("standard component codecs round-trip") {
     vehicle.wheels[0].suspension_max_length = 0.45f;
     vehicle.wheels[0].steerable = true;
     vehicle.wheels[1].position = {0.8f, 0.0f, 1.0f};
+    vehicle.wheels[0].max_steer_angle = 28.0f;
+    vehicle.wheels[0].brake_torque = 1200.0f;
+    vehicle.wheels[0].handbrake_torque = 6000.0f;
+    vehicle.wheels[0].suspension_frequency = 2.2f;
+    vehicle.wheels[0].suspension_damping = 0.7f;
+    vehicle.wheels[0].tire_friction = 1.4f;
     vehicle.up = {0.0f, 1.0f, 0.0f};
     vehicle.forward = {0.0f, 0.0f, 1.0f};
     vehicle.max_pitch_roll_angle = 0.5f;
     vehicle.max_engine_torque = 400.0f;
+    vehicle.engine_idle_rpm = 900.0f;
+    vehicle.engine_max_rpm = 7000.0f;
+    vehicle.engine_torque_curve = {{900.0f, 0.7f}, {4200.0f, 1.0f}, {7000.0f, 0.55f}};
+    vehicle.differential_torque_split = 0.45f;
+    vehicle.anti_roll_bar_stiffness = 1800.0f;
     CheckComponentRoundTrip(vehicle);
     CHECK(StandardComponentRegistry().Find(parcel::scene::kWheeledVehicleComponentType) !=
           nullptr);
+    parcel::scene::RagdollComponent ragdoll;
+    ragdoll.bones.resize(2);
+    ragdoll.bones[0].entity = SceneEntityId{20};
+    ragdoll.bones[0].anchor = {1.0f, 2.0f, 3.0f};
+    ragdoll.bones[0].radius = 0.1f;
+    ragdoll.bones[0].half_height = 0.25f;
+    ragdoll.bones[0].mass = 2.0f;
+    ragdoll.bones[1].entity = SceneEntityId{30};
+    ragdoll.bones[1].parent = SceneEntityId{20};
+    ragdoll.bones[1].anchor = {4.0f, 5.0f, 6.0f};
+    ragdoll.layer = 2;
+    ragdoll.mask = 0x00ffU;
+    ragdoll.use_gravity = false;
+    ragdoll.active = false;
+    CheckComponentRoundTrip(ragdoll);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kRagdollComponentType) != nullptr);
     parcel::scene::ScriptComponent script;
     script.class_name = "Player";
     script.properties.properties.push_back(
         {"speed", parcel::scene::PropertyType::Float, false, 0, 3.5f});
     CheckComponentRoundTrip(script);
+}
+
+TEST_CASE("compound collider codec rejects excessive parts") {
+    parcel::scene::CompoundColliderComponent too_many;
+    too_many.parts.assign(parcel::scene::kMaxCompoundColliderParts + 1,
+                          parcel::scene::CompoundColliderPart{});
+    CHECK_FALSE(ComponentCodec<parcel::scene::CompoundColliderComponent>::Encode(too_many));
+}
+
+TEST_CASE("wheeled vehicle codec reads legacy payload without tuning fields") {
+    parcel::serialize::BinaryWriter writer;
+    REQUIRE(writer.WriteU64(2));
+    REQUIRE(writer.WriteU32(1));
+    REQUIRE(parcel::serialize::WriteVec3(writer, {0.0f, 0.5f, 0.0f}));
+    REQUIRE(writer.WriteF32(1.0f));
+    REQUIRE(writer.WriteF32(0.2f));
+    REQUIRE(writer.WriteF32(0.1f));
+    REQUIRE(writer.WriteF32(0.3f));
+    REQUIRE(writer.WriteBool(true));
+    REQUIRE(parcel::serialize::WriteVec3(writer, {0.0f, 1.0f, 0.0f}));
+    REQUIRE(parcel::serialize::WriteVec3(writer, {0.0f, 0.0f, 1.0f}));
+    REQUIRE(writer.WriteF32(0.25f));
+    REQUIRE(writer.WriteF32(300.0f));
+    const std::vector<std::byte> legacy = writer.Release();
+
+    const auto decoded =
+        ComponentCodec<parcel::scene::WheeledVehicleComponent>::Decode(legacy);
+    REQUIRE(decoded);
+    const auto& vehicle = decoded.Value();
+    REQUIRE(vehicle.wheels.size() == 1);
+    CHECK(vehicle.wheels[0].steerable);
+    CHECK(vehicle.wheels[0].max_steer_angle == Catch::Approx(35.0f));
+    CHECK(vehicle.wheels[0].brake_torque == Catch::Approx(1500.0f));
+    CHECK(vehicle.wheels[0].suspension_frequency == Catch::Approx(1.5f));
+    CHECK(vehicle.wheels[0].tire_friction == Catch::Approx(1.0f));
+    CHECK(vehicle.engine_idle_rpm == Catch::Approx(1000.0f));
+    CHECK(vehicle.engine_max_rpm == Catch::Approx(6000.0f));
+    CHECK(vehicle.differential_torque_split == Catch::Approx(0.5f));
+    CHECK(vehicle.anti_roll_bar_stiffness == Catch::Approx(0.0f));
+    CHECK(vehicle.engine_torque_curve.empty());
 }
 
 TEST_CASE("morph component codec rejects excessive or non-finite weights") {

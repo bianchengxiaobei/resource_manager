@@ -327,15 +327,20 @@ struct AnimationChannel {
 | AudioReverbZoneComponent | half extents / preset / priority / transition seconds / enabled |
 | AudioListenerComponent | enabled |
 | RigidBodyComponent | motion type / mass / drag / angularDrag / gravity / constraints / interpolation |
-| ColliderComponent | shape / size / offset / trigger / friction / restitution / layer / mask |
+| ColliderComponent | shape（Box/Sphere/Capsule/Mesh/ConvexHull）/ size / offset / trigger / friction / restitution / layer / mask |
+| MeshCollisionSettingsComponent | double-sided / convex / walkable（SceneResolve 生成 MeshCollision 时携带） |
+| CompoundColliderComponent | parts（Box/Sphere/Capsule/ConvexHull、局部 center/rotation/size、hull vertices）/ revision / trigger / friction / restitution / layer / mask |
 | CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
 | JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
-| WheeledVehicleComponent | chassis entity / wheels / suspension / steering / up / forward / pitch-roll angle / engine torque |
+| WheeledVehicleComponent | chassis entity / wheels / suspension / steering / up / forward / pitch-roll angle / engine torque; optional trailing tuning block adds per-wheel steer/brake/handbrake/suspension/friction, engine RPM/curve, differential split and anti-roll stiffness |
+| RagdollComponent | bones (entity/parent/anchor/radius/half-height/mass) / layer / mask / gravity / active |
 | ScriptComponent | language / script GUID / class/module / enabled / property bag |
 | AnimationPlayerComponent | animation clip GUID list |
 | SkinComponent | joint SceneEntityId list + inverse bind matrices |
 | MorphComponent | per-object morph target weights（数量与 mesh morph target 一致） |
 
+- `WheeledVehicleComponent` 保持 schema_version 1；新 payload 在旧字段后追加
+  `VWH1` magic/version 与 tuning 字段。旧 payload 无扩展块时按默认值解码。
 - 组件 TypeId 稳定；自定义组件通过 `ITypeSerializer` 注册。
 - 组件内实体引用用 `SceneEntityId`；资产引用用 `AssetGuid`。
 
@@ -441,6 +446,7 @@ Hobi、hdrp-bgfx 或 EnTT。EnTT 只通过 `parcel/scene/scene_loader.hpp` 的
 | 13 | IesProfileAsset | 角度/candela metadata |
 | 14 | AnimationClipAsset | channel/key metadata |
 
+
 - 资产 object metadata 采用版本化小端二进制，由 `ITypeSerializer` 写入；
   `TypeTable.serializer_version` 决定是否可解析。FlatBuffers 仍可用于自定义
   serializer，但不是标准资产类型的强制要求。
@@ -514,6 +520,9 @@ ComponentChunk:
 | 18 | CharacterControllerComponent | 1 |
 | 19 | JointComponent | 1 |
 | 20 | WheeledVehicleComponent | 1 |
+| 21 | RagdollComponent | 1 |
+| 22 | MeshCollisionSettingsComponent | 1 |
+| 24 | CompoundColliderComponent | 1 |
 
 - `ComponentCodec<T>` 提供类型、名称、schema_version、`Encode`、`Decode`。
 - `ComponentRegistry` 接受自定义 `ComponentTypeInfo`，可附加

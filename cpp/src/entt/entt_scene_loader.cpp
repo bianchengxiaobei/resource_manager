@@ -195,9 +195,12 @@ const EnttComponentRegistry& StandardEnttComponentRegistry() {
                                 result.Register<parcel::scene::AudioListenerComponent>() &&
                                 result.Register<parcel::scene::RigidBodyComponent>() &&
                                 result.Register<parcel::scene::ColliderComponent>() &&
+                                result.Register<parcel::scene::MeshCollisionSettingsComponent>() &&
+                                result.Register<parcel::scene::CompoundColliderComponent>() &&
                                 result.Register<parcel::scene::CharacterControllerComponent>() &&
                                 result.Register<parcel::scene::JointComponent>() &&
                                 result.Register<parcel::scene::WheeledVehicleComponent>() &&
+                                result.Register<parcel::scene::RagdollComponent>() &&
                                 result.Register<parcel::scene::ScriptComponent>();
         PARCEL_VERIFY(registered);
         return result;

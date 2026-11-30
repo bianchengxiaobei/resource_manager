@@ -15,6 +15,8 @@ using serialize::BinaryReader;
 using serialize::BinaryWriter;
 
 constexpr std::uint32_t kMaxComponentEntries = 1U * 1000U * 1000U;
+constexpr std::uint32_t kWheeledVehicleTuningMagic = 0x56574831U;
+constexpr std::uint32_t kWheeledVehicleTuningVersion = 1U;
 
 template <typename T> Result<T> ReadEnum(BinaryReader& reader, std::uint8_t maximum) {
     PARCEL_TRY_DECL(std::uint8_t, raw, reader.ReadU8());
@@ -745,9 +747,97 @@ Result<ColliderComponent>
 ComponentCodec<ColliderComponent>::Decode(std::span<const std::byte> payload) {
     BinaryReader reader(payload);
     ColliderComponent value;
-    PARCEL_TRY_ASSIGN(value.shape, ReadEnum<ColliderShape>(reader, 3));
+    PARCEL_TRY_ASSIGN(value.shape, ReadEnum<ColliderShape>(reader, 4));
     PARCEL_TRY_ASSIGN(value.size, serialize::ReadVec3(reader));
     PARCEL_TRY_ASSIGN(value.center, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.trigger, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.friction, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.restitution, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.layer, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.mask, reader.ReadU32());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<MeshCollisionSettingsComponent>::Encode(
+    const MeshCollisionSettingsComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteBool(value.double_sided));
+    PARCEL_TRY(writer.WriteBool(value.convex));
+    PARCEL_TRY(writer.WriteBool(value.walkable));
+    return writer.Release();
+}
+
+Result<MeshCollisionSettingsComponent>
+ComponentCodec<MeshCollisionSettingsComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    MeshCollisionSettingsComponent value;
+    PARCEL_TRY_ASSIGN(value.double_sided, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.convex, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.walkable, reader.ReadBool());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<CompoundColliderComponent>::Encode(const CompoundColliderComponent& value) {
+    if (value.parts.size() > kMaxCompoundColliderParts) {
+        return MakeError(ErrorCode::InvalidArgument, "too many compound collider parts");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.parts.size())));
+    for (const CompoundColliderPart& part : value.parts) {
+        if (part.vertices.size() > kMaxCompoundPartVertices) {
+            return MakeError(ErrorCode::InvalidArgument, "too many compound part vertices");
+        }
+        PARCEL_TRY(WriteEnum(writer, part.shape));
+        PARCEL_TRY(serialize::WriteVec3(writer, part.center));
+        PARCEL_TRY(serialize::WriteQuat(writer, part.rotation));
+        PARCEL_TRY(serialize::WriteVec3(writer, part.size));
+        PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(part.vertices.size())));
+        for (const Vec3 vertex : part.vertices) {
+            PARCEL_TRY(serialize::WriteVec3(writer, vertex));
+        }
+    }
+    PARCEL_TRY(writer.WriteU64(value.revision));
+    PARCEL_TRY(writer.WriteBool(value.trigger));
+    PARCEL_TRY(writer.WriteF32(value.friction));
+    PARCEL_TRY(writer.WriteF32(value.restitution));
+    PARCEL_TRY(writer.WriteU32(value.layer));
+    PARCEL_TRY(writer.WriteU32(value.mask));
+    return writer.Release();
+}
+
+Result<CompoundColliderComponent>
+ComponentCodec<CompoundColliderComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    PARCEL_TRY_DECL(std::uint32_t, part_count,
+                    ReadEntryCount(reader, 45, "compound collider part"));
+    if (part_count > kMaxCompoundColliderParts) {
+        return MakeError(ErrorCode::Corrupt, "compound collider part count exceeds limit");
+    }
+    CompoundColliderComponent value;
+    value.parts.reserve(part_count);
+    for (std::uint32_t index = 0; index < part_count; ++index) {
+        CompoundColliderPart part;
+        PARCEL_TRY_ASSIGN(part.shape, ReadEnum<CompoundPartShape>(reader, 3));
+        PARCEL_TRY_ASSIGN(part.center, serialize::ReadVec3(reader));
+        PARCEL_TRY_ASSIGN(part.rotation, serialize::ReadQuat(reader));
+        PARCEL_TRY_ASSIGN(part.size, serialize::ReadVec3(reader));
+        PARCEL_TRY_DECL(std::uint32_t, vertex_count,
+                        ReadEntryCount(reader, 12, "compound part vertex"));
+        if (vertex_count > kMaxCompoundPartVertices) {
+            return MakeError(ErrorCode::Corrupt, "compound part vertex count exceeds limit");
+        }
+        part.vertices.reserve(vertex_count);
+        for (std::uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+            PARCEL_TRY_DECL(Vec3, point, serialize::ReadVec3(reader));
+            part.vertices.push_back(point);
+        }
+        value.parts.push_back(part);
+    }
+    PARCEL_TRY_ASSIGN(value.revision, reader.ReadU64());
     PARCEL_TRY_ASSIGN(value.trigger, reader.ReadBool());
     PARCEL_TRY_ASSIGN(value.friction, reader.ReadF32());
     PARCEL_TRY_ASSIGN(value.restitution, reader.ReadF32());
@@ -837,6 +927,29 @@ ComponentCodec<WheeledVehicleComponent>::Encode(const WheeledVehicleComponent& v
     PARCEL_TRY(serialize::WriteVec3(writer, value.forward));
     PARCEL_TRY(writer.WriteF32(value.max_pitch_roll_angle));
     PARCEL_TRY(writer.WriteF32(value.max_engine_torque));
+    PARCEL_TRY(writer.WriteU32(kWheeledVehicleTuningMagic));
+    PARCEL_TRY(writer.WriteU32(kWheeledVehicleTuningVersion));
+    for (const WheeledVehicleWheelComponent& wheel : value.wheels) {
+        PARCEL_TRY(writer.WriteF32(wheel.max_steer_angle));
+        PARCEL_TRY(writer.WriteF32(wheel.brake_torque));
+        PARCEL_TRY(writer.WriteF32(wheel.handbrake_torque));
+        PARCEL_TRY(writer.WriteF32(wheel.suspension_frequency));
+        PARCEL_TRY(writer.WriteF32(wheel.suspension_damping));
+        PARCEL_TRY(writer.WriteF32(wheel.tire_friction));
+    }
+    PARCEL_TRY(writer.WriteF32(value.engine_idle_rpm));
+    PARCEL_TRY(writer.WriteF32(value.engine_max_rpm));
+    PARCEL_TRY(writer.WriteF32(value.differential_torque_split));
+    PARCEL_TRY(writer.WriteF32(value.anti_roll_bar_stiffness));
+    if (value.engine_torque_curve.size() > kMaxComponentEntries) {
+        return MakeError(ErrorCode::InvalidArgument, "too many vehicle torque points");
+    }
+    PARCEL_TRY(writer.WriteU32(
+        static_cast<std::uint32_t>(value.engine_torque_curve.size())));
+    for (const WheeledVehicleTorquePointComponent& point : value.engine_torque_curve) {
+        PARCEL_TRY(writer.WriteF32(point.rpm));
+        PARCEL_TRY(writer.WriteF32(point.torque_ratio));
+    }
     return writer.Release();
 }
 
@@ -862,6 +975,84 @@ ComponentCodec<WheeledVehicleComponent>::Decode(std::span<const std::byte> paylo
     PARCEL_TRY_ASSIGN(value.forward, serialize::ReadVec3(reader));
     PARCEL_TRY_ASSIGN(value.max_pitch_roll_angle, reader.ReadF32());
     PARCEL_TRY_ASSIGN(value.max_engine_torque, reader.ReadF32());
+    if (reader.Remaining() != 0) {
+        PARCEL_TRY_DECL(std::uint32_t, magic, reader.ReadU32());
+        if (magic != kWheeledVehicleTuningMagic) {
+            return MakeError(ErrorCode::Corrupt, "vehicle tuning payload has invalid magic");
+        }
+        PARCEL_TRY_DECL(std::uint32_t, version, reader.ReadU32());
+        if (version != kWheeledVehicleTuningVersion) {
+            return MakeError(ErrorCode::Corrupt, "vehicle tuning payload version is unsupported");
+        }
+        for (WheeledVehicleWheelComponent& wheel : value.wheels) {
+            PARCEL_TRY_ASSIGN(wheel.max_steer_angle, reader.ReadF32());
+            PARCEL_TRY_ASSIGN(wheel.brake_torque, reader.ReadF32());
+            PARCEL_TRY_ASSIGN(wheel.handbrake_torque, reader.ReadF32());
+            PARCEL_TRY_ASSIGN(wheel.suspension_frequency, reader.ReadF32());
+            PARCEL_TRY_ASSIGN(wheel.suspension_damping, reader.ReadF32());
+            PARCEL_TRY_ASSIGN(wheel.tire_friction, reader.ReadF32());
+        }
+        PARCEL_TRY_ASSIGN(value.engine_idle_rpm, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(value.engine_max_rpm, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(value.differential_torque_split, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(value.anti_roll_bar_stiffness, reader.ReadF32());
+        PARCEL_TRY_DECL(std::uint32_t, torque_count,
+                        ReadEntryCount(reader, 8, "vehicle torque point"));
+        value.engine_torque_curve.reserve(torque_count);
+        for (std::uint32_t i = 0; i < torque_count; ++i) {
+            WheeledVehicleTorquePointComponent point;
+            PARCEL_TRY_ASSIGN(point.rpm, reader.ReadF32());
+            PARCEL_TRY_ASSIGN(point.torque_ratio, reader.ReadF32());
+            value.engine_torque_curve.push_back(point);
+        }
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<RagdollComponent>::Encode(const RagdollComponent& value) {
+    if (value.bones.size() > kMaxComponentEntries) {
+        return MakeError(ErrorCode::InvalidArgument, "too many ragdoll bones");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.bones.size())));
+    for (const RagdollBoneComponent& bone : value.bones) {
+        PARCEL_TRY(writer.WriteU64(bone.entity.value));
+        PARCEL_TRY(writer.WriteU64(bone.parent.value));
+        PARCEL_TRY(serialize::WriteVec3(writer, bone.anchor));
+        PARCEL_TRY(writer.WriteF32(bone.radius));
+        PARCEL_TRY(writer.WriteF32(bone.half_height));
+        PARCEL_TRY(writer.WriteF32(bone.mass));
+    }
+    PARCEL_TRY(writer.WriteU32(value.layer));
+    PARCEL_TRY(writer.WriteU32(value.mask));
+    PARCEL_TRY(writer.WriteBool(value.use_gravity));
+    PARCEL_TRY(writer.WriteBool(value.active));
+    return writer.Release();
+}
+
+Result<RagdollComponent>
+ComponentCodec<RagdollComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    PARCEL_TRY_DECL(std::uint32_t, bone_count,
+                    ReadEntryCount(reader, 40, "ragdoll bone"));
+    RagdollComponent value;
+    value.bones.reserve(bone_count);
+    for (std::uint32_t index = 0; index < bone_count; ++index) {
+        RagdollBoneComponent bone;
+        PARCEL_TRY_ASSIGN(bone.entity.value, reader.ReadU64());
+        PARCEL_TRY_ASSIGN(bone.parent.value, reader.ReadU64());
+        PARCEL_TRY_ASSIGN(bone.anchor, serialize::ReadVec3(reader));
+        PARCEL_TRY_ASSIGN(bone.radius, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(bone.half_height, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(bone.mass, reader.ReadF32());
+        value.bones.push_back(bone);
+    }
+    PARCEL_TRY_ASSIGN(value.layer, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.mask, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.use_gravity, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.active, reader.ReadBool());
     PARCEL_TRY(Finish(reader));
     return value;
 }
@@ -1017,10 +1208,18 @@ ComponentRegistry StandardRegistry() {
     add({kCharacterControllerComponentType,
          std::string(ComponentCodec<CharacterControllerComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
+    add({kMeshCollisionSettingsComponentType,
+         std::string(ComponentCodec<MeshCollisionSettingsComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kCompoundColliderComponentType,
+         std::string(ComponentCodec<CompoundColliderComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
     add({kJointComponentType, std::string(ComponentCodec<JointComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kWheeledVehicleComponentType,
          std::string(ComponentCodec<WheeledVehicleComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kRagdollComponentType, std::string(ComponentCodec<RagdollComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kScriptComponentType, std::string(ComponentCodec<ScriptComponent>::type_name),
          kStandardComponentSchemaVersion, CollectScript});

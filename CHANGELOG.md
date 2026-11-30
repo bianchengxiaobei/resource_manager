@@ -6,6 +6,25 @@ All notable changes are recorded here. The project follows a pre-1.0 format.
 
 ### Added
 
+- Scene component type 24 `CompoundColliderComponent`: ordered Box/Sphere/Capsule/
+  ConvexHull parts with local center/rotation/size, optional hull vertices,
+  revision, plus trigger/friction/restitution/layer/mask, registered in the
+  standard codec and Entt loader.
+- `ColliderShape` adds `ConvexHull`; the existing type 11 payload keeps its
+  field order and only widens the valid enum range.
+- Scene component type 22 `MeshCollisionSettingsComponent`: persistent
+  `double_sided` plus reserved `convex`/`walkable` flags, registered in the
+  standard codec and Entt loader.
+- Scene component type 20 `WheeledVehicleComponent` tuning extension: per-wheel
+  max steer angle, brake/handbrake torque, suspension frequency/damping, tire
+  friction, plus engine idle/max RPM, torque curve, differential torque split,
+  and anti-roll-bar stiffness. The extension is appended after the legacy
+  payload and is optional on decode, so existing type 20 payloads still load
+  with defaults.
+- Scene component type 21 `RagdollComponent`: per-bone `entity`/`parent`
+  scene references, world-space anchors, capsule radius/half-height/mass,
+  layer/mask, gravity, and active flag; registered in the standard codec and
+  Entt loader.
 - Pack file-level incremental builds: `build_db.json` v2 stores each asset's relative
   path, size/mtime, content hash, type, dependencies and report statistics. Unchanged
   assets are not reopened or reparsed, and are payload-loaded/verified lazily only when

@@ -143,6 +143,22 @@ template <> struct ComponentCodec<ColliderComponent> {
     static Result<ColliderComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<MeshCollisionSettingsComponent> {
+    static constexpr ComponentTypeId type_id = kMeshCollisionSettingsComponentType;
+    static constexpr std::string_view type_name = "MeshCollisionSettingsComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const MeshCollisionSettingsComponent& value);
+    static Result<MeshCollisionSettingsComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<CompoundColliderComponent> {
+    static constexpr ComponentTypeId type_id = kCompoundColliderComponentType;
+    static constexpr std::string_view type_name = "CompoundColliderComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const CompoundColliderComponent& value);
+    static Result<CompoundColliderComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <> struct ComponentCodec<CharacterControllerComponent> {
     static constexpr ComponentTypeId type_id = kCharacterControllerComponentType;
     static constexpr std::string_view type_name = "CharacterControllerComponent";
@@ -165,6 +181,14 @@ template <> struct ComponentCodec<WheeledVehicleComponent> {
     static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
     static Result<std::vector<std::byte>> Encode(const WheeledVehicleComponent& value);
     static Result<WheeledVehicleComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<RagdollComponent> {
+    static constexpr ComponentTypeId type_id = kRagdollComponentType;
+    static constexpr std::string_view type_name = "RagdollComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const RagdollComponent& value);
+    static Result<RagdollComponent> Decode(std::span<const std::byte> payload);
 };
 
 template <> struct ComponentCodec<ScriptComponent> {

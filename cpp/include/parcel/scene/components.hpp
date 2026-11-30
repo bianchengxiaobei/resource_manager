@@ -33,9 +33,14 @@ inline constexpr ComponentTypeId kAudioReverbZoneComponentType = 17;
 inline constexpr ComponentTypeId kCharacterControllerComponentType = 18;
 inline constexpr ComponentTypeId kJointComponentType = 19;
 inline constexpr ComponentTypeId kWheeledVehicleComponentType = 20;
+inline constexpr ComponentTypeId kRagdollComponentType = 21;
+inline constexpr ComponentTypeId kMeshCollisionSettingsComponentType = 22;
+inline constexpr ComponentTypeId kCompoundColliderComponentType = 24;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
 inline constexpr std::uint32_t kMaxMorphWeights = 256;
+inline constexpr std::uint32_t kMaxCompoundColliderParts = 64;
+inline constexpr std::uint32_t kMaxCompoundPartVertices = 256;
 
 struct SceneEntityId {
     EntityId value = 0;
@@ -301,7 +306,7 @@ struct RigidBodyComponent {
     friend bool operator==(const RigidBodyComponent&, const RigidBodyComponent&) = default;
 };
 
-enum class ColliderShape : std::uint8_t { Box, Sphere, Capsule, Mesh };
+enum class ColliderShape : std::uint8_t { Box, Sphere, Capsule, Mesh, ConvexHull };
 
 struct ColliderComponent {
     ColliderShape shape = ColliderShape::Box;
@@ -314,6 +319,40 @@ struct ColliderComponent {
     std::uint32_t mask = 0xffffffffU;
 
     friend bool operator==(const ColliderComponent&, const ColliderComponent&) = default;
+};
+
+struct MeshCollisionSettingsComponent {
+    bool double_sided = false;
+    bool convex = false;
+    bool walkable = false;
+
+    friend bool operator==(const MeshCollisionSettingsComponent&,
+                           const MeshCollisionSettingsComponent&) = default;
+};
+
+enum class CompoundPartShape : std::uint8_t { Box, Sphere, Capsule, ConvexHull };
+
+struct CompoundColliderPart {
+    CompoundPartShape shape = CompoundPartShape::Box;
+    Vec3 center{};
+    Quat rotation = Quat::Identity();
+    Vec3 size{1.0f, 1.0f, 1.0f};
+    std::vector<Vec3> vertices;
+
+    friend bool operator==(const CompoundColliderPart&, const CompoundColliderPart&) = default;
+};
+
+struct CompoundColliderComponent {
+    std::vector<CompoundColliderPart> parts;
+    std::uint64_t revision = 0;
+    bool trigger = false;
+    float friction = 0.6f;
+    float restitution = 0.0f;
+    std::uint32_t layer = 0;
+    std::uint32_t mask = 0xffffffffU;
+
+    friend bool operator==(const CompoundColliderComponent&,
+                           const CompoundColliderComponent&) = default;
 };
 
 struct CharacterControllerComponent {
@@ -376,9 +415,23 @@ struct WheeledVehicleWheelComponent {
     float suspension_min_length = 0.15f;
     float suspension_max_length = 0.5f;
     bool steerable = false;
+    float max_steer_angle = 35.0f;
+    float brake_torque = 1500.0f;
+    float handbrake_torque = 4000.0f;
+    float suspension_frequency = 1.5f;
+    float suspension_damping = 0.5f;
+    float tire_friction = 1.0f;
 
     friend bool operator==(const WheeledVehicleWheelComponent&,
                            const WheeledVehicleWheelComponent&) = default;
+};
+
+struct WheeledVehicleTorquePointComponent {
+    float rpm = 0.0f;
+    float torque_ratio = 1.0f;
+
+    friend bool operator==(const WheeledVehicleTorquePointComponent&,
+                           const WheeledVehicleTorquePointComponent&) = default;
 };
 
 struct WheeledVehicleComponent {
@@ -388,9 +441,36 @@ struct WheeledVehicleComponent {
     Vec3 forward{0.0f, 0.0f, 1.0f};
     float max_pitch_roll_angle = 0.7f;
     float max_engine_torque = 500.0f;
+    float engine_idle_rpm = 1000.0f;
+    float engine_max_rpm = 6000.0f;
+    std::vector<WheeledVehicleTorquePointComponent> engine_torque_curve;
+    float differential_torque_split = 0.5f;
+    float anti_roll_bar_stiffness = 0.0f;
 
     friend bool operator==(const WheeledVehicleComponent&,
                            const WheeledVehicleComponent&) = default;
+};
+
+struct RagdollBoneComponent {
+    SceneEntityId entity;
+    SceneEntityId parent;
+    Vec3 anchor{};
+    float radius = 0.08f;
+    float half_height = 0.2f;
+    float mass = 5.0f;
+
+    friend bool operator==(const RagdollBoneComponent&,
+                           const RagdollBoneComponent&) = default;
+};
+
+struct RagdollComponent {
+    std::vector<RagdollBoneComponent> bones;
+    std::uint32_t layer = 0;
+    std::uint32_t mask = 0xffffffffU;
+    bool use_gravity = true;
+    bool active = true;
+
+    friend bool operator==(const RagdollComponent&, const RagdollComponent&) = default;
 };
 
 struct ScriptComponent {
