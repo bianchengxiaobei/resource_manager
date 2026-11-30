@@ -21,6 +21,7 @@ namespace detail {
 [[nodiscard]] std::shared_ptr<const ITypeSerializer> MakeSceneAssetSerializer();
 [[nodiscard]] std::shared_ptr<const ITypeSerializer> MakeIesProfileAssetSerializer();
 [[nodiscard]] std::shared_ptr<const ITypeSerializer> MakeAnimationClipAssetSerializer();
+[[nodiscard]] std::shared_ptr<const ITypeSerializer> MakeSpriteAssetSerializer();
 } // namespace detail
 
 [[nodiscard]] Result<void> RegisterStandardAssetSerializers(TypeRegistry& registry);

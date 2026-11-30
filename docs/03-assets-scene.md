@@ -329,6 +329,7 @@ struct AnimationChannel {
 | RigidBodyComponent | motion type / mass / drag / angularDrag / gravity / constraints / interpolation |
 | ColliderComponent | shape（Box/Sphere/Capsule/Mesh/ConvexHull）/ size / offset / trigger / friction / restitution / layer / mask |
 | MeshCollisionSettingsComponent | double-sided / convex / walkable（SceneResolve 生成 MeshCollision 时携带） |
+| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows |
 | CompoundColliderComponent | parts（Box/Sphere/Capsule/ConvexHull、局部 center/rotation/size、hull vertices）/ revision / trigger / friction / restitution / layer / mask |
 | CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
 | JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
@@ -445,6 +446,7 @@ Hobi、hdrp-bgfx 或 EnTT。EnTT 只通过 `parcel/scene/scene_loader.hpp` 的
 | 12 | SceneAsset | PRCS scene payload 在 BlobTable |
 | 13 | IesProfileAsset | 角度/candela metadata |
 | 14 | AnimationClipAsset | channel/key metadata |
+| 15 | SpriteAsset | metadata + texture GUID + pixel rect/pivot/pixels-per-unit/border |
 
 
 - 资产 object metadata 采用版本化小端二进制，由 `ITypeSerializer` 写入；
@@ -522,6 +524,7 @@ ComponentChunk:
 | 20 | WheeledVehicleComponent | 1 |
 | 21 | RagdollComponent | 1 |
 | 22 | MeshCollisionSettingsComponent | 1 |
+| 23 | SpriteRendererComponent | 1 |
 | 24 | CompoundColliderComponent | 1 |
 
 - `ComponentCodec<T>` 提供类型、名称、schema_version、`Encode`、`Decode`。

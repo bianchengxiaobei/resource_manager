@@ -129,6 +129,14 @@ Result<void> CollectMeshRenderer(std::span<const std::byte> payload, std::vector
     return {};
 }
 
+Result<void> CollectSpriteRenderer(std::span<const std::byte> payload,
+                                   std::vector<AssetGuid>& out) {
+    PARCEL_TRY_DECL(SpriteRendererComponent, value,
+                    ComponentCodec<SpriteRendererComponent>::Decode(payload));
+    AddReference(out, value.sprite);
+    return {};
+}
+
 Result<void> CollectAnimationPlayer(std::span<const std::byte> payload,
                                     std::vector<AssetGuid>& out) {
     PARCEL_TRY_DECL(AnimationPlayerComponent, value,
@@ -363,6 +371,44 @@ ComponentCodec<MeshRendererComponent>::Decode(std::span<const std::byte> payload
     PARCEL_TRY_ASSIGN(value.lightmap_atlas, ReadGuid(reader));
     PARCEL_TRY_ASSIGN(value.lightmap_st, serialize::ReadVec4(reader));
     PARCEL_TRY_ASSIGN(value.lightmap_size, serialize::ReadVec2(reader));
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<SpriteRendererComponent>::Encode(const SpriteRendererComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(WriteGuid(writer, value.sprite));
+    PARCEL_TRY(serialize::WriteVec4(writer, value.color));
+    PARCEL_TRY(writer.WriteBool(value.flip_x));
+    PARCEL_TRY(writer.WriteBool(value.flip_y));
+    PARCEL_TRY(writer.WriteBool(value.alpha_clip));
+    PARCEL_TRY(writer.WriteF32(value.alpha_cutoff));
+    PARCEL_TRY(writer.WriteI32(value.sorting_layer));
+    PARCEL_TRY(writer.WriteI32(value.sorting_order));
+    PARCEL_TRY(writer.WriteI32(value.renderer_priority));
+    PARCEL_TRY(writer.WriteU16(value.light_layer_mask));
+    PARCEL_TRY(writer.WriteBool(value.cast_shadows));
+    PARCEL_TRY(writer.WriteBool(value.receive_shadows));
+    return writer.Release();
+}
+
+Result<SpriteRendererComponent>
+ComponentCodec<SpriteRendererComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    SpriteRendererComponent value;
+    PARCEL_TRY_ASSIGN(value.sprite, ReadGuid(reader));
+    PARCEL_TRY_ASSIGN(value.color, serialize::ReadVec4(reader));
+    PARCEL_TRY_ASSIGN(value.flip_x, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.flip_y, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.alpha_clip, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.alpha_cutoff, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.sorting_layer, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.sorting_order, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.renderer_priority, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.light_layer_mask, reader.ReadU16());
+    PARCEL_TRY_ASSIGN(value.cast_shadows, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.receive_shadows, reader.ReadBool());
     PARCEL_TRY(Finish(reader));
     return value;
 }
@@ -1175,6 +1221,9 @@ ComponentRegistry StandardRegistry() {
          kStandardComponentSchemaVersion, CollectLight});
     add({kMeshRendererComponentType, std::string(ComponentCodec<MeshRendererComponent>::type_name),
          kStandardComponentSchemaVersion, CollectMeshRenderer});
+    add({kSpriteRendererComponentType,
+         std::string(ComponentCodec<SpriteRendererComponent>::type_name),
+         kStandardComponentSchemaVersion, CollectSpriteRenderer});
     add({kAnimationPlayerComponentType,
          std::string(ComponentCodec<AnimationPlayerComponent>::type_name),
          kStandardComponentSchemaVersion, CollectAnimationPlayer});

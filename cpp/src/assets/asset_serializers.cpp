@@ -6,7 +6,7 @@
 namespace parcel::assets {
 
 Result<void> RegisterStandardAssetSerializers(TypeRegistry& registry) {
-    const std::array<std::shared_ptr<const ITypeSerializer>, 14> serializers = {
+    const std::array<std::shared_ptr<const ITypeSerializer>, 15> serializers = {
         detail::MakeTextureAssetSerializer(),
         detail::MakeMeshAssetSerializer(),
         detail::MakeMaterialAssetSerializer(),
@@ -21,6 +21,7 @@ Result<void> RegisterStandardAssetSerializers(TypeRegistry& registry) {
         detail::MakeSceneAssetSerializer(),
         detail::MakeIesProfileAssetSerializer(),
         detail::MakeAnimationClipAssetSerializer(),
+        detail::MakeSpriteAssetSerializer(),
     };
     for (const auto& serializer : serializers) {
         PARCEL_TRY(registry.Register(serializer));

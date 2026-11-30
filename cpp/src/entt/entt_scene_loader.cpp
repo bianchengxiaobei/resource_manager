@@ -183,6 +183,7 @@ const EnttComponentRegistry& StandardEnttComponentRegistry() {
                                 result.Register<parcel::scene::CameraComponent>() &&
                                 result.Register<parcel::scene::LightComponent>() &&
                                 result.Register<parcel::scene::MeshRendererComponent>() &&
+                                result.Register<parcel::scene::SpriteRendererComponent>() &&
                                 result.Register<parcel::scene::AnimationPlayerComponent>() &&
                                 result.Register<parcel::scene::SkinComponent>() &&
                                 result.Register<parcel::scene::MorphComponent>() &&

@@ -47,6 +47,14 @@ template <> struct ComponentCodec<MeshRendererComponent> {
     static Result<MeshRendererComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<SpriteRendererComponent> {
+    static constexpr ComponentTypeId type_id = kSpriteRendererComponentType;
+    static constexpr std::string_view type_name = "SpriteRendererComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const SpriteRendererComponent& value);
+    static Result<SpriteRendererComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <> struct ComponentCodec<AnimationPlayerComponent> {
     static constexpr ComponentTypeId type_id = kAnimationPlayerComponentType;
     static constexpr std::string_view type_name = "AnimationPlayerComponent";

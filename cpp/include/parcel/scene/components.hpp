@@ -35,6 +35,7 @@ inline constexpr ComponentTypeId kJointComponentType = 19;
 inline constexpr ComponentTypeId kWheeledVehicleComponentType = 20;
 inline constexpr ComponentTypeId kRagdollComponentType = 21;
 inline constexpr ComponentTypeId kMeshCollisionSettingsComponentType = 22;
+inline constexpr ComponentTypeId kSpriteRendererComponentType = 23;
 inline constexpr ComponentTypeId kCompoundColliderComponentType = 24;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
@@ -149,6 +150,24 @@ struct MeshRendererComponent {
     Vec2 lightmap_size{};
 
     friend bool operator==(const MeshRendererComponent&, const MeshRendererComponent&) = default;
+};
+
+struct SpriteRendererComponent {
+    AssetGuid sprite;
+    Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+    bool flip_x = false;
+    bool flip_y = false;
+    bool alpha_clip = false;
+    float alpha_cutoff = 0.5f;
+    std::int32_t sorting_layer = 0;
+    std::int32_t sorting_order = 0;
+    std::int32_t renderer_priority = 0;
+    std::uint16_t light_layer_mask = 0xffffU;
+    bool cast_shadows = false;
+    bool receive_shadows = false;
+
+    friend bool operator==(const SpriteRendererComponent&,
+                           const SpriteRendererComponent&) = default;
 };
 
 struct AnimationPlayerComponent {

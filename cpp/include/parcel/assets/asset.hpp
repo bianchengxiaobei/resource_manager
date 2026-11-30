@@ -33,6 +33,7 @@ inline constexpr TypeId kVolumetricFogProfileAssetType = 11;
 inline constexpr TypeId kSceneAssetType = 12;
 inline constexpr TypeId kIesProfileAssetType = 13;
 inline constexpr TypeId kAnimationClipAssetType = 14;
+inline constexpr TypeId kSpriteAssetType = 15;
 
 class AssetObject {
   public:

@@ -50,6 +50,7 @@ set(PARCEL_TEST_SOURCES
     unit/test_security.cpp
     unit/test_serialize_binary.cpp
     unit/test_sidecar.cpp
+    unit/test_sprite.cpp
     unit/test_thread_pool.cpp
     unit/test_time.cpp
 )

@@ -264,6 +264,7 @@ add_library(parcel_assets STATIC
     src/assets/scene_asset_serializer.cpp
     src/assets/settings_serializers.cpp
     src/assets/sidecar.cpp
+    src/assets/sprite_serializer.cpp
     src/assets/texture_mesh_serializers.cpp
 )
 
@@ -509,6 +510,7 @@ add_library(parcel_import STATIC
     src/import/shader_build.cpp
     src/import/shader_importer.cpp
     src/import/sidecar_merge.cpp
+    src/import/sprite_importer.cpp
     src/import/standard_importers.cpp
     src/import/text_importer.cpp
     src/import/texture_canonical.cpp
