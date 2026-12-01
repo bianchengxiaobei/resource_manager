@@ -141,20 +141,17 @@ core::Result<std::vector<Vec2>> ReadShapePoints(const assets::JsonValue* value,
     }
     constexpr std::size_t kMaxShapePoints = 4096;
     if (value->array_value.size() > kMaxShapePoints) {
-        return MakeError(ErrorCode::InvalidArgument,
-                         std::string(context) + " has too many points");
+        return MakeError(ErrorCode::InvalidArgument, std::string(context) + " has too many points");
     }
     points.reserve(value->array_value.size());
     for (std::size_t index = 0; index < value->array_value.size(); ++index) {
-        const std::string pointContext =
-            std::string(context) + "[" + std::to_string(index) + "]";
+        const std::string pointContext = std::string(context) + "[" + std::to_string(index) + "]";
         auto point = ReadVec2(&value->array_value[index], pointContext, Vec2{});
         if (!point) {
             return std::move(point).TakeError();
         }
         const Vec2 resolved = point.Value();
-        if (resolved.x < 0.0f || resolved.x > 1.0f || resolved.y < 0.0f ||
-            resolved.y > 1.0f) {
+        if (resolved.x < 0.0f || resolved.x > 1.0f || resolved.y < 0.0f || resolved.y > 1.0f) {
             return MakeError(ErrorCode::InvalidArgument,
                              pointContext + " must be normalized to [0, 1]");
         }
@@ -204,9 +201,8 @@ Vec2 PivotForAlignment(SpriteAlignment alignment) {
 
 std::string LowerAscii(std::string_view text) {
     std::string result(text);
-    std::transform(result.begin(), result.end(), result.begin(), [](unsigned char value) {
-        return static_cast<char>(std::tolower(value));
-    });
+    std::transform(result.begin(), result.end(), result.begin(),
+                   [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     return result;
 }
 
@@ -266,9 +262,9 @@ core::Result<SpriteAlignment> ReadAlignment(const assets::JsonValue* value,
     if (name == "custom") {
         return SpriteAlignment::Custom;
     }
-    return MakeError(ErrorCode::InvalidArgument,
-                     std::string(context) + " has an unknown alignment '" +
-                         value->string_value + "'");
+    return MakeError(ErrorCode::InvalidArgument, std::string(context) +
+                                                     " has an unknown alignment '" +
+                                                     value->string_value + "'");
 }
 
 bool IsValidSpriteId(std::string_view id) {
@@ -289,10 +285,9 @@ core::Result<std::string> ReadSpriteName(const assets::JsonValue* value, std::st
         return MakeError(ErrorCode::InvalidArgument,
                          std::string(context) + " must be a non-empty string");
     }
-    const bool has_control = std::any_of(value->string_value.begin(), value->string_value.end(),
-                                         [](unsigned char character) {
-                                             return character < 0x20U || character == 0x7fU;
-                                         });
+    const bool has_control = std::any_of(
+        value->string_value.begin(), value->string_value.end(),
+        [](unsigned char character) { return character < 0x20U || character == 0x7fU; });
     if (has_control) {
         return MakeError(ErrorCode::InvalidArgument,
                          std::string(context) + " must not contain control characters");
@@ -317,8 +312,7 @@ core::Result<std::string> ResolveProjectRelative(std::string_view project_root,
     std::error_code error;
     const std::filesystem::path absolute = std::filesystem::absolute(Utf8Path(joined), error);
     if (error) {
-        return MakeError(ErrorCode::Io, "failed to resolve sprite texture path: " +
-                                            error.message())
+        return MakeError(ErrorCode::Io, "failed to resolve sprite texture path: " + error.message())
             .WithPath(std::string(texture_path));
     }
     if (!std::filesystem::is_regular_file(absolute, error)) {
@@ -332,8 +326,8 @@ core::Result<std::string> ResolveProjectRelative(std::string_view project_root,
     }
     const std::filesystem::path relative = std::filesystem::relative(absolute, root, error);
     if (error) {
-        return MakeError(ErrorCode::Io, "failed to make sprite texture path relative: " +
-                                            error.message())
+        return MakeError(ErrorCode::Io,
+                         "failed to make sprite texture path relative: " + error.message())
             .WithPath(std::string(texture_path));
     }
     const std::string result = relative.generic_string();
@@ -345,10 +339,82 @@ core::Result<std::string> ResolveProjectRelative(std::string_view project_root,
     return core::path::Normalize(result);
 }
 
+core::Result<std::vector<assets::SpriteSecondaryTexture>>
+ReadSecondaryTextures(const assets::JsonValue* value, const ImportRequest& request,
+                      std::string_view context) {
+    std::vector<assets::SpriteSecondaryTexture> textures;
+    if (value == nullptr) {
+        return textures;
+    }
+    if (!value->IsArray()) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + ".secondaryTextures must be an array");
+    }
+    if (value->array_value.size() > assets::kMaxSpriteSecondaryTextures) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + " supports at most " +
+                             std::to_string(assets::kMaxSpriteSecondaryTextures) +
+                             " secondary textures");
+    }
+    std::unordered_set<std::string> names;
+    textures.reserve(value->array_value.size());
+    for (std::size_t index = 0; index < value->array_value.size(); ++index) {
+        const assets::JsonValue& item = value->array_value[index];
+        const std::string itemContext =
+            std::string(context) + ".secondaryTextures[" + std::to_string(index) + "]";
+        if (!item.IsObject()) {
+            return MakeError(ErrorCode::InvalidArgument, itemContext + " must be an object");
+        }
+        const assets::JsonValue* name = item.Find("name");
+        if (name == nullptr || !name->IsString() || name->string_value.empty() ||
+            name->string_value.size() > 128U) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".name must be a non-empty string of at most 128 "
+                                           "characters");
+        }
+        if (std::any_of(name->string_value.begin(), name->string_value.end(),
+                        [](unsigned char character) {
+                            return character < 0x20U || character == 0x7fU;
+                        })) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".name must not contain control characters");
+        }
+        if (name->string_value == "_MainTex" || name->string_value == "_AlphaTex") {
+            return MakeError(ErrorCode::InvalidArgument, itemContext + ".name is reserved");
+        }
+        if (!names.insert(name->string_value).second) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".name duplicates '" + name->string_value + "'");
+        }
+        const assets::JsonValue* texture = item.Find("texture");
+        if (texture == nullptr || !texture->IsString() || texture->string_value.empty()) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".texture must be a non-empty path");
+        }
+        auto relative = ResolveProjectRelative(request.project_root, request.source_path,
+                                               texture->string_value);
+        if (!relative) {
+            return std::move(relative).TakeError().WithPath(request.source_path);
+        }
+        const TextureCanonicalAsset* canonical =
+            FindCanonicalTextureByPath(request.texture_index, relative.Value());
+        if (canonical == nullptr) {
+            return MakeError(
+                       ErrorCode::NotFound,
+                       itemContext +
+                           ".texture must be imported from a texture source in the package")
+                .WithPath(std::string(texture->string_value));
+        }
+        textures.push_back(assets::SpriteSecondaryTexture{name->string_value,
+                                                          canonical->asset_guid});
+    }
+    return textures;
+}
+
 class SpriteImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "sprite"; }
-    std::uint32_t Version() const noexcept override { return 2; }
+    std::uint32_t Version() const noexcept override { return 3; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".sprite" || extension == ".spr";
@@ -388,9 +454,8 @@ class SpriteImporter final : public IAssetImporter {
         const TextureCanonicalAsset* canonical =
             FindCanonicalTextureByPath(request.texture_index, texture_relative.Value());
         if (canonical == nullptr) {
-            return MakeError(
-                       ErrorCode::NotFound,
-                       "sprite texture must be imported from a texture source in the package")
+            return MakeError(ErrorCode::NotFound,
+                             "sprite texture must be imported from a texture source in the package")
                 .WithPath(std::string(texture_value->string_value));
         }
 
@@ -445,12 +510,25 @@ class SpriteImporter final : public IAssetImporter {
             return std::move(outline).TakeError().WithPath(request.source_path);
         }
         sprite.outline = std::move(outline).Value();
-        auto physicsShape =
-            ReadShapePoints(root.Find("physicsShape"), "sprite 'physicsShape'");
+        auto physicsShape = ReadShapePoints(root.Find("physicsShape"), "sprite 'physicsShape'");
         if (!physicsShape) {
             return std::move(physicsShape).TakeError().WithPath(request.source_path);
         }
         sprite.physics_shape = std::move(physicsShape).Value();
+        auto secondary =
+            ReadSecondaryTextures(root.Find("secondaryTextures"), request, "sprite");
+        if (!secondary) {
+            return std::move(secondary).TakeError().WithPath(request.source_path);
+        }
+        sprite.secondary_textures = std::move(secondary).Value();
+
+        std::vector<core::AssetGuid> dependencies{canonical->asset_guid};
+        for (const assets::SpriteSecondaryTexture& texture : sprite.secondary_textures) {
+            if (std::find(dependencies.begin(), dependencies.end(), texture.texture) ==
+                dependencies.end()) {
+                dependencies.push_back(texture.texture);
+            }
+        }
 
         ImportResult result;
         CookedAsset cooked;
@@ -458,9 +536,9 @@ class SpriteImporter final : public IAssetImporter {
         cooked.local_id = "sprite";
         cooked.role = "sprite";
         cooked.object = std::make_shared<assets::SpriteAsset>(std::move(sprite));
-        cooked.dependencies.push_back(canonical->asset_guid);
+        cooked.dependencies = dependencies;
         result.assets.push_back(std::move(cooked));
-        result.dependencies.push_back(canonical->asset_guid);
+        result.dependencies = std::move(dependencies);
         return result;
     }
 };
@@ -468,7 +546,7 @@ class SpriteImporter final : public IAssetImporter {
 class SpriteSheetImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "spritesheet"; }
-    std::uint32_t Version() const noexcept override { return 2; }
+    std::uint32_t Version() const noexcept override { return 3; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".spritesheet";
@@ -485,8 +563,7 @@ class SpriteSheetImporter final : public IAssetImporter {
         }
         const assets::JsonValue& root = parsed.Value();
         if (!root.IsObject()) {
-            return MakeError(ErrorCode::InvalidArgument,
-                             "spritesheet source must be a JSON object")
+            return MakeError(ErrorCode::InvalidArgument, "spritesheet source must be a JSON object")
                 .WithPath(request.source_path);
         }
 
@@ -525,6 +602,13 @@ class SpriteSheetImporter final : public IAssetImporter {
                              "spritesheet 'pixelsPerUnit' must be greater than zero")
                 .WithPath(request.source_path);
         }
+        auto secondary =
+            ReadSecondaryTextures(root.Find("secondaryTextures"), request, "spritesheet");
+        if (!secondary) {
+            return std::move(secondary).TakeError().WithPath(request.source_path);
+        }
+        const std::vector<assets::SpriteSecondaryTexture> secondaryTextures =
+            std::move(secondary).Value();
 
         const assets::JsonValue* sprites = root.Find("sprites");
         if (sprites == nullptr || !sprites->IsArray() || sprites->array_value.empty()) {
@@ -541,8 +625,8 @@ class SpriteSheetImporter final : public IAssetImporter {
         if (!texture_bytes) {
             return std::move(texture_bytes).TakeError();
         }
-        auto texture_size = ReadTextureDimensions(
-            std::span<const std::byte>(texture_bytes.Value()), canonical->relative_path);
+        auto texture_size = ReadTextureDimensions(std::span<const std::byte>(texture_bytes.Value()),
+                                                  canonical->relative_path);
         if (!texture_size) {
             return std::move(texture_size).TakeError();
         }
@@ -566,8 +650,7 @@ class SpriteSheetImporter final : public IAssetImporter {
             const assets::JsonValue& value = sprites->array_value[index];
             const std::string context = "sprites[" + std::to_string(index) + "]";
             if (!value.IsObject()) {
-                return MakeError(ErrorCode::InvalidArgument,
-                                 context + " must be an object")
+                return MakeError(ErrorCode::InvalidArgument, context + " must be an object")
                     .WithPath(request.source_path);
             }
 
@@ -622,8 +705,8 @@ class SpriteSheetImporter final : public IAssetImporter {
                 return std::move(pivot).TakeError().WithPath(request.source_path);
             }
             Vec2 resolved_pivot = pivot.Value();
-            if (resolved_pivot.x < 0.0f || resolved_pivot.x > 1.0f ||
-                resolved_pivot.y < 0.0f || resolved_pivot.y > 1.0f) {
+            if (resolved_pivot.x < 0.0f || resolved_pivot.x > 1.0f || resolved_pivot.y < 0.0f ||
+                resolved_pivot.y > 1.0f) {
                 return MakeError(ErrorCode::InvalidArgument,
                                  context + ".pivot must be between 0 and 1")
                     .WithPath(request.source_path);
@@ -638,8 +721,7 @@ class SpriteSheetImporter final : public IAssetImporter {
             }
             const Vec4 pixel_border = border.Value();
             if (pixel_border.x < 0.0f || pixel_border.y < 0.0f || pixel_border.z < 0.0f ||
-                pixel_border.w < 0.0f ||
-                pixel_border.x + pixel_border.z > pixel_rect.z + 0.001f ||
+                pixel_border.w < 0.0f || pixel_border.x + pixel_border.z > pixel_rect.z + 0.001f ||
                 pixel_border.y + pixel_border.w > pixel_rect.w + 0.001f) {
                 return MakeError(ErrorCode::InvalidArgument,
                                  context + ".border must be non-negative and fit inside the rect")
@@ -657,9 +739,16 @@ class SpriteSheetImporter final : public IAssetImporter {
             }
 
             entries.push_back(SheetEntry{id_value->string_value, name.Value(), pixel_rect,
-                                        resolved_pivot, pixel_border,
-                                        std::move(outline).Value(),
-                                        std::move(physicsShape).Value()});
+                                         resolved_pivot, pixel_border, std::move(outline).Value(),
+                                         std::move(physicsShape).Value()});
+        }
+
+        std::vector<core::AssetGuid> dependencies{canonical->asset_guid};
+        for (const assets::SpriteSecondaryTexture& texture : secondaryTextures) {
+            if (std::find(dependencies.begin(), dependencies.end(), texture.texture) ==
+                dependencies.end()) {
+                dependencies.push_back(texture.texture);
+            }
         }
 
         ImportResult result;
@@ -674,15 +763,16 @@ class SpriteSheetImporter final : public IAssetImporter {
             sprite.border = entry.border;
             sprite.outline = entry.outline;
             sprite.physics_shape = entry.physicsShape;
+            sprite.secondary_textures = secondaryTextures;
 
             CookedAsset cooked;
             cooked.local_id = entry.id;
             cooked.role = "spritesheet";
             cooked.object = std::make_shared<assets::SpriteAsset>(std::move(sprite));
-            cooked.dependencies.push_back(canonical->asset_guid);
+            cooked.dependencies = dependencies;
             result.assets.push_back(std::move(cooked));
         }
-        result.dependencies.push_back(canonical->asset_guid);
+        result.dependencies = std::move(dependencies);
         return result;
     }
 };

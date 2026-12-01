@@ -3,10 +3,22 @@
 #include "parcel/assets/asset.hpp"
 #include "parcel/math.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 namespace parcel::assets {
+
+inline constexpr std::size_t kMaxSpriteSecondaryTextures = 8;
+
+struct SpriteSecondaryTexture {
+    // Shader property name (for example "_NormalMap").
+    std::string name;
+    // Texture asset GUID.
+    AssetGuid texture;
+    friend bool operator==(const SpriteSecondaryTexture&,
+                           const SpriteSecondaryTexture&) = default;
+};
 
 // A SpriteAsset describes a rectangular region of a TextureAsset together with
 // the pivot and pixels-per-unit used to build its render geometry. The texture
@@ -31,6 +43,8 @@ class SpriteAsset final : public AssetObject {
     // baked; authored shapes should contain at least three points.
     std::vector<Vec2> outline;
     std::vector<Vec2> physics_shape;
+    // Optional shader-bound textures shared by this sprite.
+    std::vector<SpriteSecondaryTexture> secondary_textures;
     std::string name;
 
     friend bool operator==(const SpriteAsset&, const SpriteAsset&) = default;

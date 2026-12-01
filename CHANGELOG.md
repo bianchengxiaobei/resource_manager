@@ -6,6 +6,14 @@ All notable changes are recorded here. The project follows a pre-1.0 format.
 
 ### Added
 
+- `SpriteAsset` v3 adds optional `secondary_textures` (shader property name +
+  texture GUID, at most 8) from `.sprite`/`.spritesheet` sources. Serializer
+  version 3 stays backward compatible with v1/v2 payloads and registers each
+  secondary texture as an asset dependency.
+- `SpriteAsset` v2 adds normalized `outline` and `physics_shape` contours from
+  `.sprite`/`.spritesheet` sources. The serializer appends shape counts/points
+  and accepts v1 payloads (empty shapes) for cooked assets that have not been
+  reimported yet. Sprite/sprite-sheet importer versions bumped to 3.
 - Extended scene component type 23 `SpriteRendererComponent` with target `size`,
   `draw_mode` (Simple/Sliced/Tiled), `tile_mode` (Continuous/Adaptive), and
   `sort_point` (Center/Pivot). The new fields use an appended `SPR2`

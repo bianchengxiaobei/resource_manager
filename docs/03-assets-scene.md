@@ -446,7 +446,7 @@ Hobi、hdrp-bgfx 或 EnTT。EnTT 只通过 `parcel/scene/scene_loader.hpp` 的
 | 12 | SceneAsset | PRCS scene payload 在 BlobTable |
 | 13 | IesProfileAsset | 角度/candela metadata |
 | 14 | AnimationClipAsset | channel/key metadata |
-| 15 | SpriteAsset | metadata + texture GUID + pixel rect/pivot/pixels-per-unit/border |
+| 15 | SpriteAsset | v3: metadata + texture GUID + pixel rect/pivot/pixels-per-unit/border + normalized outline/physics_shape contours + secondary texture bindings; v1/v2 payloads decode with empty appended data |
 
 
 - 资产 object metadata 采用版本化小端二进制，由 `ITypeSerializer` 写入；

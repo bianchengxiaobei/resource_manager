@@ -104,7 +104,11 @@ JSON Schema：`schemas/parcel.spritesheet.schema.json`。
 - `id` 为稳定子资产 id（字母/数字/`.`/`_`/`-`），`name` 在 sheet 内唯一。
 - `alignment` 支持 Unity 的 `center/top-left/.../custom`；非 `custom` 时由 alignment 推导 pivot。
 - `border` 为非负像素值，左右/上下之和不能超过 rect。
-- 预留 `outline`、`physicsShape`、`secondaryTextures`、`bones`；当前 importer 接受但不消费。
+- entry 的 `outline`/`physicsShape` 为归一化 `[0,1]` 轮廓，最多 4096 点；
+  `physicsShape` 为空时 runtime 回退到 sprite 矩形，非空时至少需要 3 点。
+- `secondaryTextures` 只能位于 sheet 根部，最多 8 个，name 在 sheet 内唯一；
+  `_MainTex`/`_AlphaTex` 为保留名，texture 必须是同批导入的 texture 源。
+- `bones` 仍预留，当前 importer 接受但不消费。
 - 子资产 GUID 由 `sourceGuid + role("spritesheet") + id` 派生；地址为
   `sourcePath#id`，重命名或重排 entry 不影响 GUID/地址。
 - 旧 `.sprite`/`.spr` 仍由 `sprite` importer 处理，单 Sprite 行为不变。

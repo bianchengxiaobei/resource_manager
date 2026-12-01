@@ -10,8 +10,8 @@
 #include "parcel/scene/component_codec.hpp"
 #include "parcel/serialize/asset_file.hpp"
 #include "parcel/serialize/binary.hpp"
-#include "parcel/serialize/math_io.hpp"
 #include "parcel/serialize/manifest.hpp"
+#include "parcel/serialize/math_io.hpp"
 #include "test_util.hpp"
 
 #include <algorithm>
@@ -105,8 +105,8 @@ void CheckSpriteSheetFailure(std::string_view sheet, std::string_view expectedEr
     const std::filesystem::path output = directory.Path() / "cooked";
     std::filesystem::create_directories(source);
 
-    const std::array<std::uint8_t, 16> pixels = {
-        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    const std::array<std::uint8_t, 16> pixels = {255, 0, 0,   255, 0,   255, 0,   255,
+                                                 0,   0, 255, 255, 255, 255, 255, 255};
     WriteTga(source / "hero.tga", 2, 2, pixels);
     WriteText(source / "hero.spritesheet", sheet);
 
@@ -140,6 +140,7 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     sprite.border = Vec4{1.0f, 2.0f, 3.0f, 4.0f};
     sprite.outline = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
     sprite.physics_shape = {{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.75f}};
+    sprite.secondary_textures = {{"_NormalMap", Guid('b')}, {"_MaskTex", Guid('c')}};
 
     const auto encoded = assets::EncodeAssetBytes(sprite, registry);
     REQUIRE(encoded);
@@ -155,17 +156,21 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     CHECK(result->border == sprite.border);
     CHECK(result->outline == sprite.outline);
     CHECK(result->physics_shape == sprite.physics_shape);
+    CHECK(result->secondary_textures == sprite.secondary_textures);
 
     const assets::ITypeSerializer* serializer = registry.Find(assets::kSpriteAssetType);
     REQUIRE(serializer != nullptr);
     CHECK(serializer->TypeName() == "SpriteAsset");
-    CHECK(serializer->Version() == 2);
+    CHECK(serializer->Version() == 3);
     CHECK(serializer->SupportsVersion(1));
     CHECK(serializer->SupportsVersion(2));
+    CHECK(serializer->SupportsVersion(3));
     std::vector<AssetGuid> references;
     REQUIRE(serializer->CollectReferences(sprite, references));
-    REQUIRE(references.size() == 1);
+    REQUIRE(references.size() == 3);
     CHECK(references[0] == sprite.texture);
+    CHECK(references[1] == sprite.secondary_textures[0].texture);
+    CHECK(references[2] == sprite.secondary_textures[1].texture);
 }
 
 TEST_CASE("sprite renderer component round-trips") {
@@ -219,8 +224,7 @@ TEST_CASE("sprite renderer component decodes legacy payloads") {
     REQUIRE(writer.WriteBool(expected.cast_shadows).HasValue());
     REQUIRE(writer.WriteBool(expected.receive_shadows).HasValue());
 
-    const auto decoded =
-        ComponentCodec<SpriteRendererComponent>::Decode(writer.Release());
+    const auto decoded = ComponentCodec<SpriteRendererComponent>::Decode(writer.Release());
     REQUIRE(decoded);
     CHECK(decoded.Value() == expected);
     CHECK(decoded.Value().draw_mode == SpriteDrawMode::Simple);
@@ -235,9 +239,11 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
     const std::filesystem::path output = directory.Path() / "cooked";
     std::filesystem::create_directories(source);
 
-    const std::array<std::uint8_t, 16> pixels = {
-        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    const std::array<std::uint8_t, 16> pixels = {255, 0, 0,   255, 0,   255, 0,   255,
+                                                 0,   0, 255, 255, 255, 255, 255, 255};
     WriteTga(source / "hero.tga", 2, 2, pixels);
+    WriteTga(source / "hero_normal.tga", 2, 2, pixels);
+    WriteTga(source / "hero_mask.tga", 2, 2, pixels);
     WriteText(source / "hero.sprite", R"({
         "texture": "hero.tga",
         "rect": [1, 0, 1, 2],
@@ -246,6 +252,10 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
         "border": [1, 2, 3, 4],
         "outline": [[0, 0], [1, 0], [1, 1], [0, 1]],
         "physicsShape": [[0.25, 0.25], [0.75, 0.25], [0.5, 0.75]],
+        "secondaryTextures": [
+            {"name": "_NormalMap", "texture": "hero_normal.tga"},
+            {"name": "_MaskTex", "texture": "hero_mask.tga"}
+        ],
         "name": "hero"
     })");
 
@@ -275,13 +285,28 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
     CHECK(sprite->border == (Vec4{1.0f, 2.0f, 3.0f, 4.0f}));
     CHECK(sprite->outline.size() == 4);
     CHECK(sprite->physics_shape.size() == 3);
+    REQUIRE(sprite->secondary_textures.size() == 2);
+    CHECK(sprite->secondary_textures[0].name == "_NormalMap");
+    CHECK(sprite->secondary_textures[1].name == "_MaskTex");
 
     auto textureMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero.tga.parcelmeta"));
+    auto normalMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero_normal.tga.parcelmeta"));
+    auto maskMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero_mask.tga.parcelmeta"));
     REQUIRE(textureMeta);
+    REQUIRE(normalMeta);
+    REQUIRE(maskMeta);
     REQUIRE(textureMeta.Value().assets.size() == 1);
+    REQUIRE(normalMeta.Value().assets.size() == 1);
+    REQUIRE(maskMeta.Value().assets.size() == 1);
     CHECK(sprite->texture == textureMeta.Value().assets[0].guid);
-    CHECK(std::find(spriteMeta.Value().dependencies.begin(), spriteMeta.Value().dependencies.end(),
-                    sprite->texture) != spriteMeta.Value().dependencies.end());
+    CHECK(sprite->secondary_textures[0].texture == normalMeta.Value().assets[0].guid);
+    CHECK(sprite->secondary_textures[1].texture == maskMeta.Value().assets[0].guid);
+    for (const AssetGuid dependency : {sprite->texture, sprite->secondary_textures[0].texture,
+                                       sprite->secondary_textures[1].texture}) {
+        CHECK(std::find(spriteMeta.Value().dependencies.begin(),
+                        spriteMeta.Value().dependencies.end(),
+                        dependency) != spriteMeta.Value().dependencies.end());
+    }
 }
 
 TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids") {
@@ -291,12 +316,14 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     const std::filesystem::path output = directory.Path() / "cooked";
     std::filesystem::create_directories(source);
 
-    const std::array<std::uint8_t, 16> pixels = {
-        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    const std::array<std::uint8_t, 16> pixels = {255, 0, 0,   255, 0,   255, 0,   255,
+                                                 0,   0, 255, 255, 255, 255, 255, 255};
     WriteTga(source / "hero.tga", 2, 2, pixels);
+    WriteTga(source / "hero_normal.tga", 2, 2, pixels);
     const std::string sheet = R"({
         "texture": "hero.tga",
         "pixelsPerUnit": 8,
+        "secondaryTextures": [{"name": "_NormalMap", "texture": "hero_normal.tga"}],
         "sprites": [
             {"id": "frame_a", "name": "A", "rect": [0, 0, 1, 1], "alignment": "top-left"},
             {"id": "frame_b", "name": "B", "rect": [1, 0, 1, 1], "border": [1, 0, 0, 0],
@@ -320,8 +347,7 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     REQUIRE(summary);
     CHECK(summary.Value().failed == 0);
 
-    auto sheetMeta =
-        import::LoadAssetMetaFile(ToUtf8(source / "hero.spritesheet.parcelmeta"));
+    auto sheetMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero.spritesheet.parcelmeta"));
     REQUIRE(sheetMeta);
     REQUIRE(sheetMeta.Value().assets.size() == 4);
     std::map<std::string, AssetGuid> ids;
@@ -338,11 +364,17 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     CHECK(ids.contains("frame_d"));
 
     auto textureMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero.tga.parcelmeta"));
+    auto normalMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero_normal.tga.parcelmeta"));
     REQUIRE(textureMeta);
+    REQUIRE(normalMeta);
     REQUIRE(textureMeta.Value().assets.size() == 1);
+    REQUIRE(normalMeta.Value().assets.size() == 1);
     const AssetGuid textureGuid = textureMeta.Value().assets[0].guid;
+    const AssetGuid normalGuid = normalMeta.Value().assets[0].guid;
     CHECK(std::find(sheetMeta.Value().dependencies.begin(), sheetMeta.Value().dependencies.end(),
                     textureGuid) != sheetMeta.Value().dependencies.end());
+    CHECK(std::find(sheetMeta.Value().dependencies.begin(), sheetMeta.Value().dependencies.end(),
+                    normalGuid) != sheetMeta.Value().dependencies.end());
 
     const auto decode = [&](std::string_view id) {
         const std::string path = ToUtf8(output / (ids.at(std::string(id)).ToHex() + ".prca"));
@@ -361,6 +393,9 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     CHECK(frameA.rect == (Vec4{0.0f, 0.0f, 1.0f, 1.0f}));
     CHECK(frameA.pivot == (Vec2{0.0f, 1.0f}));
     CHECK(frameA.pixels_per_unit == 8.0f);
+    REQUIRE(frameA.secondary_textures.size() == 1);
+    CHECK(frameA.secondary_textures[0].name == "_NormalMap");
+    CHECK(frameA.secondary_textures[0].texture == normalGuid);
 
     const SpriteAsset frameB = decode("frame_b");
     CHECK(frameB.name == "B");
@@ -390,8 +425,7 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     auto reimport = import::RunImport(options, importers.Value());
     REQUIRE(reimport);
     CHECK(reimport.Value().failed == 0);
-    auto reimportedMeta =
-        import::LoadAssetMetaFile(ToUtf8(source / "hero.spritesheet.parcelmeta"));
+    auto reimportedMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero.spritesheet.parcelmeta"));
     REQUIRE(reimportedMeta);
     REQUIRE(reimportedMeta.Value().assets.size() == 4);
     std::map<std::string, AssetGuid> reimportedIds;
@@ -409,8 +443,8 @@ TEST_CASE("spritesheet sub-assets use source based addresses") {
     const std::filesystem::path output = directory.Path() / "cooked";
     std::filesystem::create_directories(source);
 
-    const std::array<std::uint8_t, 16> pixels = {
-        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    const std::array<std::uint8_t, 16> pixels = {255, 0, 0,   255, 0,   255, 0,   255,
+                                                 0,   0, 255, 255, 255, 255, 255, 255};
     WriteTga(source / "hero.tga", 2, 2, pixels);
     WriteText(source / "hero.spritesheet", R"({
         "texture": "hero.tga",
@@ -448,8 +482,8 @@ TEST_CASE("spritesheet sub-assets use source based addresses") {
     auto packed = pack::RunPack(config);
     REQUIRE(packed);
 
-    auto manifest = serialize::LoadManifestFile(
-        packed.Value().output_directory + "/manifest.bytes", true);
+    auto manifest =
+        serialize::LoadManifestFile(packed.Value().output_directory + "/manifest.bytes", true);
     REQUIRE(manifest);
     std::size_t sprite_count = 0;
     std::size_t addressed = 0;
@@ -486,6 +520,30 @@ TEST_CASE("spritesheet importer rejects duplicate identifiers and names") {
         ]
     })",
                             "duplicates");
+}
+
+TEST_CASE("spritesheet importer validates secondary texture entries") {
+    CheckSpriteSheetFailure(R"({
+        "texture": "hero.tga",
+        "secondaryTextures": [{"name": "_MainTex", "texture": "hero.tga"}],
+        "sprites": [{"id": "frame", "name": "A", "rect": [0, 0, 1, 1]}]
+    })",
+                            "reserved");
+    CheckSpriteSheetFailure(R"({
+        "texture": "hero.tga",
+        "secondaryTextures": [
+            {"name": "_NormalMap", "texture": "hero.tga"},
+            {"name": "_NormalMap", "texture": "hero.tga"}
+        ],
+        "sprites": [{"id": "frame", "name": "A", "rect": [0, 0, 1, 1]}]
+    })",
+                            "duplicates");
+    CheckSpriteSheetFailure(R"({
+        "texture": "hero.tga",
+        "secondaryTextures": [{"name": "_NormalMap", "texture": "missing.tga"}],
+        "sprites": [{"id": "frame", "name": "A", "rect": [0, 0, 1, 1]}]
+    })",
+                            "does not exist");
 }
 
 TEST_CASE("spritesheet importer rejects invalid rect border and pivot") {

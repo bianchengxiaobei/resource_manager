@@ -13,9 +13,9 @@ class SpriteAssetSerializer final : public ITypeSerializer {
   public:
     TypeId Type() const noexcept override { return kSpriteAssetType; }
     std::string_view TypeName() const noexcept override { return "SpriteAsset"; }
-    std::uint32_t Version() const noexcept override { return 2; }
+    std::uint32_t Version() const noexcept override { return 3; }
     bool SupportsVersion(const std::uint32_t version) const noexcept override {
-        return version == 1 || version == 2;
+        return version == 1 || version == 2 || version == 3;
     }
 
     Result<std::shared_ptr<AssetObject>> Create() const override {
@@ -38,6 +38,12 @@ class SpriteAssetSerializer final : public ITypeSerializer {
         PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(asset.physics_shape.size())));
         for (const Vec2& point : asset.physics_shape) {
             PARCEL_TRY(serialize::WriteVec2(writer, point));
+        }
+        PARCEL_TRY(writer.WriteU32(
+            static_cast<std::uint32_t>(asset.secondary_textures.size())));
+        for (const SpriteSecondaryTexture& texture : asset.secondary_textures) {
+            PARCEL_TRY(writer.WriteString(texture.name));
+            PARCEL_TRY(WriteGuid(writer, texture.texture));
         }
         return {};
     }
@@ -69,6 +75,19 @@ class SpriteAssetSerializer final : public ITypeSerializer {
                 asset->physics_shape.push_back(point);
             }
         }
+        if (reader.Remaining() != 0) {
+            PARCEL_TRY_DECL(std::uint32_t, secondaryCount,
+                            ReadCount(reader, kMaxSpriteSecondaryTextures, 20,
+                                      "sprite secondary textures"));
+            asset->secondary_textures.reserve(secondaryCount);
+            for (std::uint32_t index = 0; index < secondaryCount; ++index) {
+                SpriteSecondaryTexture texture;
+                PARCEL_TRY_DECL(std::string_view, secondaryName, reader.ReadString());
+                texture.name.assign(secondaryName);
+                PARCEL_TRY_ASSIGN(texture.texture, ReadGuid(reader));
+                asset->secondary_textures.push_back(std::move(texture));
+            }
+        }
         PARCEL_TRY(Finish(reader, "sprite asset"));
         return std::static_pointer_cast<AssetObject>(asset);
     }
@@ -78,6 +97,11 @@ class SpriteAssetSerializer final : public ITypeSerializer {
         const auto& asset = static_cast<const SpriteAsset&>(object);
         if (!asset.texture.IsZero()) {
             out.push_back(asset.texture);
+        }
+        for (const SpriteSecondaryTexture& texture : asset.secondary_textures) {
+            if (!texture.texture.IsZero()) {
+                out.push_back(texture.texture);
+            }
         }
         return {};
     }
