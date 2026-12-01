@@ -1358,7 +1358,7 @@ Result<BehaviorTreeComponent> ComponentCodec<BehaviorTreeComponent>::Decode(
     if (!std::isfinite(value.tick_interval) || value.tick_interval < 0.0f) {
         return MakeError(ErrorCode::Corrupt, "behavior tree tick interval is invalid");
     }
-    PARCEL_TRY_DECL(std::uint32_t, count, ReadEntryCount(reader, 12, "blackboard value"));
+    PARCEL_TRY_DECL(std::uint32_t, count, ReadEntryCount(reader, 6, "blackboard value"));
     value.blackboard.reserve(count);
     for (std::uint32_t index = 0; index < count; ++index) {
         BlackboardValue entry;
