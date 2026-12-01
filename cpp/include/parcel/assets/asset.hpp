@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "parcel/core/guid.hpp"
 #include "parcel/core/result.hpp"
