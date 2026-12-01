@@ -152,6 +152,10 @@ struct MeshRendererComponent {
     friend bool operator==(const MeshRendererComponent&, const MeshRendererComponent&) = default;
 };
 
+enum class SpriteDrawMode : std::uint8_t { Simple = 0, Sliced = 1, Tiled = 2 };
+enum class SpriteTileMode : std::uint8_t { Continuous = 0, Adaptive = 1 };
+enum class SpriteSortPoint : std::uint8_t { Center = 0, Pivot = 1 };
+
 struct SpriteRendererComponent {
     AssetGuid sprite;
     Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
@@ -165,6 +169,10 @@ struct SpriteRendererComponent {
     std::uint16_t light_layer_mask = 0xffffU;
     bool cast_shadows = false;
     bool receive_shadows = false;
+    Vec2 size{};
+    SpriteDrawMode draw_mode = SpriteDrawMode::Simple;
+    SpriteTileMode tile_mode = SpriteTileMode::Continuous;
+    SpriteSortPoint sort_point = SpriteSortPoint::Center;
 
     friend bool operator==(const SpriteRendererComponent&,
                            const SpriteRendererComponent&) = default;

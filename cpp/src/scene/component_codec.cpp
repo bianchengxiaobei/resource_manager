@@ -17,6 +17,8 @@ using serialize::BinaryWriter;
 constexpr std::uint32_t kMaxComponentEntries = 1U * 1000U * 1000U;
 constexpr std::uint32_t kWheeledVehicleTuningMagic = 0x56574831U;
 constexpr std::uint32_t kWheeledVehicleTuningVersion = 1U;
+constexpr std::uint32_t kSpriteRendererExtensionMagic = 0x32525053U;
+constexpr std::uint32_t kSpriteRendererExtensionVersion = 1U;
 
 template <typename T> Result<T> ReadEnum(BinaryReader& reader, std::uint8_t maximum) {
     PARCEL_TRY_DECL(std::uint8_t, raw, reader.ReadU8());
@@ -390,6 +392,12 @@ ComponentCodec<SpriteRendererComponent>::Encode(const SpriteRendererComponent& v
     PARCEL_TRY(writer.WriteU16(value.light_layer_mask));
     PARCEL_TRY(writer.WriteBool(value.cast_shadows));
     PARCEL_TRY(writer.WriteBool(value.receive_shadows));
+    PARCEL_TRY(writer.WriteU32(kSpriteRendererExtensionMagic));
+    PARCEL_TRY(writer.WriteU32(kSpriteRendererExtensionVersion));
+    PARCEL_TRY(serialize::WriteVec2(writer, value.size));
+    PARCEL_TRY(WriteEnum(writer, value.draw_mode));
+    PARCEL_TRY(WriteEnum(writer, value.tile_mode));
+    PARCEL_TRY(WriteEnum(writer, value.sort_point));
     return writer.Release();
 }
 
@@ -409,6 +417,27 @@ ComponentCodec<SpriteRendererComponent>::Decode(std::span<const std::byte> paylo
     PARCEL_TRY_ASSIGN(value.light_layer_mask, reader.ReadU16());
     PARCEL_TRY_ASSIGN(value.cast_shadows, reader.ReadBool());
     PARCEL_TRY_ASSIGN(value.receive_shadows, reader.ReadBool());
+    if (!reader.IsAtEnd()) {
+        PARCEL_TRY_DECL(std::uint32_t, magic, reader.ReadU32());
+        if (magic != kSpriteRendererExtensionMagic) {
+            return MakeError(ErrorCode::Corrupt, "sprite renderer extension magic is invalid");
+        }
+        PARCEL_TRY_DECL(std::uint32_t, version, reader.ReadU32());
+        if (version != kSpriteRendererExtensionVersion) {
+            return MakeError(ErrorCode::Unsupported,
+                             "sprite renderer extension version is unsupported");
+        }
+        PARCEL_TRY_ASSIGN(value.size, serialize::ReadVec2(reader));
+        PARCEL_TRY_ASSIGN(value.draw_mode,
+                          ReadEnum<SpriteDrawMode>(reader, static_cast<std::uint8_t>(
+                                                               SpriteDrawMode::Tiled)));
+        PARCEL_TRY_ASSIGN(value.tile_mode,
+                          ReadEnum<SpriteTileMode>(reader, static_cast<std::uint8_t>(
+                                                                SpriteTileMode::Adaptive)));
+        PARCEL_TRY_ASSIGN(value.sort_point,
+                          ReadEnum<SpriteSortPoint>(reader, static_cast<std::uint8_t>(
+                                                                 SpriteSortPoint::Pivot)));
+    }
     PARCEL_TRY(Finish(reader));
     return value;
 }

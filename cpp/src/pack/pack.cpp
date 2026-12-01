@@ -773,6 +773,8 @@ struct CookedFile {
 struct SourceAssetInfo {
     core::AssetGuid group;
     std::string source_path;
+    std::string role;
+    std::string local_id;
     bool primary = false;
 };
 
@@ -1155,7 +1157,8 @@ Result<void> IndexSourceMetadata(PackContext& context) {
             continue;
         }
         for (const SourceMetaAsset& asset : group.assets) {
-            SourceAssetInfo info{group_guid, group.source_path, asset.guid == primary->guid};
+            SourceAssetInfo info{group_guid, group.source_path, asset.role, asset.local_id,
+                                 asset.guid == primary->guid};
             const auto [it, inserted] = context.source_assets.emplace(asset.guid, std::move(info));
             if (!inserted &&
                 (it->second.group != group_guid || it->second.source_path != group.source_path)) {
@@ -1176,8 +1179,12 @@ void ApplySourceInfo(PackContext& context, AssetData& asset) {
     }
     asset.source_path = found->second.source_path;
     asset.source_group = found->second.group;
-    if (context.config.use_source_path && found->second.primary) {
-        asset.logical_path = asset.source_path;
+    if (context.config.use_source_path) {
+        if (found->second.role == "spritesheet" && !found->second.local_id.empty()) {
+            asset.logical_path = asset.source_path + "#" + found->second.local_id;
+        } else if (found->second.primary) {
+            asset.logical_path = asset.source_path;
+        }
     }
 }
 

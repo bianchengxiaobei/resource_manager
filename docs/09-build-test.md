@@ -259,7 +259,7 @@ cpp/tests/unit/
 cpp/tests/integration/
 cpp/fuzz/               # libFuzzer / standalone fuzz target
 cpp/tests/golden/       # golden PRCA/PRCL/PRCM + generator
-schemas/                # JSON Schema（scene/meta/pack）
+schemas/                # JSON Schema（scene/meta/pack/spritesheet）
 server/internal/..._test.go
 server/web/src/...
 ```

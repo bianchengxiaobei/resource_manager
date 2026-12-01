@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://parcel.local/schemas/parcel.spritesheet.schema.json",
+  "title": "Parcel SpriteSheet Source",
+  "description": "Schema for a .spritesheet v1 source. Each sprite cooks to one SpriteAsset.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["texture", "sprites"],
+  "properties": {
+    "texture": {"type": "string", "minLength": 1},
+    "pixelsPerUnit": {"type": "number", "exclusiveMinimum": 0, "default": 100},
+    "sprites": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "rect"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,128}$"
+          },
+          "name": {"type": "string", "minLength": 1},
+          "rect": {
+            "type": "array",
+            "prefixItems": [
+              {"type": "number", "minimum": 0},
+              {"type": "number", "minimum": 0},
+              {"type": "number", "exclusiveMinimum": 0},
+              {"type": "number", "exclusiveMinimum": 0}
+            ],
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "pivot": {
+            "type": "array",
+            "prefixItems": [
+              {"type": "number", "minimum": 0, "maximum": 1},
+              {"type": "number", "minimum": 0, "maximum": 1}
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "default": [0.5, 0.5]
+          },
+          "alignment": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "center",
+                  "top-left",
+                  "top-center",
+                  "top-right",
+                  "left-center",
+                  "right-center",
+                  "bottom-left",
+                  "bottom-center",
+                  "bottom-right",
+                  "custom"
+                ]
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9
+              }
+            ],
+            "default": "custom"
+          },
+          "border": {
+            "type": "array",
+            "prefixItems": [
+              {"type": "number", "minimum": 0},
+              {"type": "number", "minimum": 0},
+              {"type": "number", "minimum": 0},
+              {"type": "number", "minimum": 0}
+            ],
+            "minItems": 4,
+            "maxItems": 4,
+            "default": [0, 0, 0, 0]
+          },
+          "outline": {
+            "type": "array",
+            "description": "Reserved for the sprite outline editor module.",
+            "items": {}
+          },
+          "physicsShape": {
+            "type": "array",
+            "description": "Reserved for the sprite physics shape editor module.",
+            "items": {}
+          },
+          "secondaryTextures": {
+            "type": "array",
+            "description": "Reserved for secondary texture bindings.",
+            "items": {}
+          },
+          "bones": {
+            "type": "array",
+            "description": "Reserved for sprite bone/skin data.",
+            "items": {}
+          }
+        }
+      }
+    }
+  }
+}

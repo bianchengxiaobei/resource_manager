@@ -287,6 +287,40 @@ void BakeFloatPixels(const float* source, int width, int height, const TextureBa
 
 } // namespace
 
+core::Result<std::pair<std::uint32_t, std::uint32_t>>
+ReadTextureDimensions(std::span<const std::byte> bytes, std::string_view source_label) {
+    const auto fail = [&](ErrorCode code, std::string message) {
+        core::Error error = MakeError(code, std::move(message));
+        if (!source_label.empty()) {
+            error.WithPath(std::string(source_label));
+        }
+        return error;
+    };
+    if (bytes.empty()) {
+        return fail(ErrorCode::InvalidArgument, "texture source is empty");
+    }
+    if (bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return fail(ErrorCode::InvalidArgument, "texture source is too large");
+    }
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    {
+        static std::mutex stbi_mutex;
+        const std::lock_guard lock(stbi_mutex);
+        if (stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
+                                  static_cast<int>(bytes.size()), &width, &height,
+                                  &channels) == 0) {
+            return fail(ErrorCode::Corrupt, "failed to read texture dimensions");
+        }
+    }
+    if (!DimensionsValid(width, height)) {
+        return fail(ErrorCode::Corrupt, "texture dimensions are invalid");
+    }
+    return std::pair{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+}
+
 core::Result<std::shared_ptr<assets::TextureAsset>>
 DecodeTextureAsset(std::span<const std::byte> bytes, const assets::JsonValue& settings,
                    std::string_view source_label, const TextureBakeOptions* bake) {

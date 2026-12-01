@@ -6,6 +6,16 @@ All notable changes are recorded here. The project follows a pre-1.0 format.
 
 ### Added
 
+- Extended scene component type 23 `SpriteRendererComponent` with target `size`,
+  `draw_mode` (Simple/Sliced/Tiled), `tile_mode` (Continuous/Adaptive), and
+  `sort_point` (Center/Pivot). The new fields use an appended `SPR2`
+  magic/version block; legacy type 23 payloads decode with size `{0,0}` and
+  Simple/Continuous/Center defaults.
+- `.spritesheet` v1 importer: reads texture/pixelsPerUnit/sprites and cooks one
+  `SpriteAsset` per entry. Entries have stable GUIDs from source + local id,
+  `source#id` addresses, duplicate name/id checks, texture-bounds checks, and
+  pivot/alignment/border validation. Legacy `.sprite`/`.spr` imports are
+  unchanged.
 - Scene component type 24 `CompoundColliderComponent`: ordered Box/Sphere/Capsule/
   ConvexHull parts with local center/rotation/size, optional hull vertices,
   revision, plus trigger/friction/restitution/layer/mask, registered in the

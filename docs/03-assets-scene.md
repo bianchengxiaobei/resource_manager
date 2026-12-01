@@ -329,7 +329,7 @@ struct AnimationChannel {
 | RigidBodyComponent | motion type / mass / drag / angularDrag / gravity / constraints / interpolation |
 | ColliderComponent | shape（Box/Sphere/Capsule/Mesh/ConvexHull）/ size / offset / trigger / friction / restitution / layer / mask |
 | MeshCollisionSettingsComponent | double-sided / convex / walkable（SceneResolve 生成 MeshCollision 时携带） |
-| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows |
+| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows / target size / draw mode / tile mode / sort point |
 | CompoundColliderComponent | parts（Box/Sphere/Capsule/ConvexHull、局部 center/rotation/size、hull vertices）/ revision / trigger / friction / restitution / layer / mask |
 | CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
 | JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
@@ -532,6 +532,9 @@ ComponentChunk:
   `CollectComponentReferencesFn`；自定义组件使用稳定 TypeId 和版本。
 - 组件字段采用固定小端顺序（枚举为 uint8，计数为 uint32）；读取时校验
   枚举范围、数量上限、payload 尾随字节。字段顺序变更必须提升 schema_version。
+- `SpriteRendererComponent` 保留 schema_version 1；新字段写在旧字段后，由
+  `SPR2` magic/version 扩展块标记。无扩展块的旧 payload 按 `size={0,0}`、
+  Simple、Continuous、Center 默认值解码，旧场景保持可读。
 
 ### 12.5 `.parcel.json`
 

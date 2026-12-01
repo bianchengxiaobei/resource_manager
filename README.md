@@ -81,6 +81,7 @@ parcel/
 - [schemas/parcel.scene.schema.json](schemas/parcel.scene.schema.json)：Scene sidecar JSON Schema
 - [schemas/parcel.meta.schema.json](schemas/parcel.meta.schema.json)：`.parcelmeta` JSON Schema
 - [schemas/parcel.pack.schema.json](schemas/parcel.pack.schema.json)：`parcel_pack` 配置 JSON Schema
+- [schemas/parcel.spritesheet.schema.json](schemas/parcel.spritesheet.schema.json)：`.spritesheet` 多 Sprite 源 JSON Schema
 - [examples/hello-package/README.md](examples/hello-package/README.md)：纹理/文本全链路示例
 
 ## 需求文档

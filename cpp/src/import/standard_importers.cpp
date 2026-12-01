@@ -10,6 +10,7 @@ std::shared_ptr<const IAssetImporter> MakeTextImporter();
 std::shared_ptr<const IAssetImporter> MakeRawFileImporter();
 std::shared_ptr<const IAssetImporter> MakeIesProfileImporter();
 std::shared_ptr<const IAssetImporter> MakeSpriteImporter();
+std::shared_ptr<const IAssetImporter> MakeSpriteSheetImporter();
 std::shared_ptr<const IAssetImporter> MakeFbxImporter();
 std::shared_ptr<const IAssetImporter> MakeGltfImporter();
 
@@ -21,6 +22,7 @@ core::Result<ImporterRegistry> CreateStandardImporterRegistry() {
     PARCEL_TRY(registry.Register(MakeRawFileImporter()));
     PARCEL_TRY(registry.Register(MakeIesProfileImporter()));
     PARCEL_TRY(registry.Register(MakeSpriteImporter()));
+    PARCEL_TRY(registry.Register(MakeSpriteSheetImporter()));
     if (auto fbx = MakeFbxImporter(); fbx) {
         PARCEL_TRY(registry.Register(std::move(fbx)));
     }

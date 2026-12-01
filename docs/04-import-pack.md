@@ -40,7 +40,8 @@ Source Assets
 
 - GUID 首次导入生成，之后稳定；移动文件通过 meta 跟随。
 - `sourceHash + settingsHash + importerVersion + dependencyOutputHash` 决定是否重导。
-- 子资产 GUID 由 `sourceGuid + local_id` 派生，稳定。
+- 子资产 GUID 由 `sourceGuid + local_id` 派生，稳定；`.spritesheet` 子资产地址为
+  `sourcePath#local_id`，与 entry 顺序无关。
 
 ## 3. ImportDB
 
@@ -76,6 +77,37 @@ struct ImportResult {
 - `scene settings`：hdrp-bgfx JSON → Parcel Settings 资产。
 - `ies`：`TILT=NONE` IES 光度文件 → IesProfileAsset（spot/point Light 采样数据）。
 - `text/json`：TextAsset/RawFileAsset。
+- `spritesheet`：`.spritesheet` 多 Sprite 源文件 → 每个 entry 一个 `SpriteAsset`（type 15）。
+
+### 4.1 .spritesheet v1
+
+JSON Schema：`schemas/parcel.spritesheet.schema.json`。
+
+```json
+{
+  "texture": "hero.png",
+  "pixelsPerUnit": 100,
+  "sprites": [
+    {
+      "id": "frame_a",
+      "name": "A",
+      "rect": [0, 0, 32, 32],
+      "pivot": [0.5, 0.5],
+      "alignment": "center",
+      "border": [0, 0, 0, 0]
+    }
+  ]
+}
+```
+
+- `texture` 必须是同批导入的 texture 源；`rect` 为像素坐标，必须完整落在纹理内。
+- `id` 为稳定子资产 id（字母/数字/`.`/`_`/`-`），`name` 在 sheet 内唯一。
+- `alignment` 支持 Unity 的 `center/top-left/.../custom`；非 `custom` 时由 alignment 推导 pivot。
+- `border` 为非负像素值，左右/上下之和不能超过 rect。
+- 预留 `outline`、`physicsShape`、`secondaryTextures`、`bones`；当前 importer 接受但不消费。
+- 子资产 GUID 由 `sourceGuid + role("spritesheet") + id` 派生；地址为
+  `sourcePath#id`，重命名或重排 entry 不影响 GUID/地址。
+- 旧 `.sprite`/`.spr` 仍由 `sprite` importer 处理，单 Sprite 行为不变。
 
 ## 5. FBX/assimp 规则
 
