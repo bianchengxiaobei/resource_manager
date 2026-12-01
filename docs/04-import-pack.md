@@ -79,36 +79,49 @@ struct ImportResult {
 - `text/json`：TextAsset/RawFileAsset。
 - `spritesheet`：`.spritesheet` 多 Sprite 源文件 → 每个 entry 一个 `SpriteAsset`（type 15）。
 
-### 4.1 .spritesheet v1
+### 4.1 .spritesheet v5
 
-JSON Schema：`schemas/parcel.spritesheet.schema.json`。
+JSON Schema：`schemas/parcel.spritesheet.schema.json`。当前 importer 为 v3，读取
+v1-v5 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一写 v5。
 
 ```json
 {
+  "version": 5,
   "texture": "hero.png",
   "pixelsPerUnit": 100,
+  "atlas": {"maxSize": 2048, "padding": 2},
+  "secondaryTextures": [{"name": "_NormalMap", "texture": "hero_n.png"}],
   "sprites": [
     {
       "id": "frame_a",
       "name": "A",
       "rect": [0, 0, 32, 32],
       "pivot": [0.5, 0.5],
-      "alignment": "center",
-      "border": [0, 0, 0, 0]
+      "alignment": "custom",
+      "border": [4, 4, 4, 4],
+      "outline": [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
+      "physicsShape": [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
+      "bones": [
+        {"id": "root", "name": "Root", "position": [16, 24], "rotation": -90, "length": 12}
+      ]
     }
   ]
 }
 ```
 
-- `texture` 必须是同批导入的 texture 源；`rect` 为像素坐标，必须完整落在纹理内。
+- `texture` 必须是同批导入的 texture 源；`rect` 为左上原点的像素坐标，必须完整
+  落在纹理内。
 - `id` 为稳定子资产 id（字母/数字/`.`/`_`/`-`），`name` 在 sheet 内唯一。
-- `alignment` 支持 Unity 的 `center/top-left/.../custom`；非 `custom` 时由 alignment 推导 pivot。
-- `border` 为非负像素值，左右/上下之和不能超过 rect。
+- `alignment` 支持 Unity 的 `center/top-left/.../custom`；非 `custom` 时由 alignment
+  推导 pivot。pivot 为 `[0,1]`，原点左下；rect/border/outline 使用左上原点。
+- `border` 为 `[left, bottom, right, top]` 像素值，左右/上下之和不能超过 rect。
 - entry 的 `outline`/`physicsShape` 为归一化 `[0,1]` 轮廓，最多 4096 点；
-  `physicsShape` 为空时 runtime 回退到 sprite 矩形，非空时至少需要 3 点。
+  `physicsShape` 为空时 runtime 回退到 sprite 矩形，非空时物理侧至少需要 3 点。
 - `secondaryTextures` 只能位于 sheet 根部，最多 8 个，name 在 sheet 内唯一；
   `_MainTex`/`_AlphaTex` 为保留名，texture 必须是同批导入的 texture 源。
-- `bones` 仍预留，当前 importer 接受但不消费。
+- `atlas` 只保存编辑器页尺寸/间距；当前 importer 不消费。`bones` 为 per-sprite
+  骨骼层级（最多 256，position/length 为 sprite 像素，rotation 为顺时针角度），
+  当前 importer 接受但不 cook；运行时由引擎作者工具或后续里程碑消费。
 - 子资产 GUID 由 `sourceGuid + role("spritesheet") + id` 派生；地址为
   `sourcePath#id`，重命名或重排 entry 不影响 GUID/地址。
 - 旧 `.sprite`/`.spr` 仍由 `sprite` importer 处理，单 Sprite 行为不变。

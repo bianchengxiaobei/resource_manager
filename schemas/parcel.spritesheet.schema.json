@@ -2,13 +2,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://parcel.local/schemas/parcel.spritesheet.schema.json",
   "title": "Parcel SpriteSheet Source",
-  "description": "Schema for a .spritesheet v1 source. Each sprite cooks to one SpriteAsset.",
+  "description": "Schema for a .spritesheet v5 source. Each sprite cooks to one SpriteAsset.",
   "type": "object",
   "additionalProperties": false,
   "required": ["texture", "sprites"],
   "properties": {
+    "version": {"type": "integer", "minimum": 1, "maximum": 5, "default": 5},
     "texture": {"type": "string", "minLength": 1},
     "pixelsPerUnit": {"type": "number", "exclusiveMinimum": 0, "default": 100},
+    "atlas": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Authoring-only atlas page settings; importer v3 currently ignores this block.",
+      "properties": {
+        "maxSize": {"type": "integer", "minimum": 16, "maximum": 16384, "default": 2048},
+        "padding": {"type": "integer", "minimum": 0, "maximum": 64, "default": 2}
+      }
+    },
     "secondaryTextures": {
       "type": "array",
       "maxItems": 8,
@@ -129,8 +139,33 @@
           },
           "bones": {
             "type": "array",
-            "description": "Reserved for sprite bone/skin data.",
-            "items": {}
+            "maxItems": 256,
+            "description": "Per-sprite bone hierarchy. Authoring-only; importer v3 accepts but does not cook this block.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,128}$"
+                },
+                "name": {"type": "string", "minLength": 1, "maxLength": 128},
+                "parent": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,128}$"
+                },
+                "position": {
+                  "type": "array",
+                  "prefixItems": [{"type": "number"}, {"type": "number"}],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "default": [0, 0]
+                },
+                "rotation": {"type": "number", "default": 0},
+                "length": {"type": "number", "exclusiveMinimum": 0, "default": 1}
+              }
+            }
           }
         }
       }
