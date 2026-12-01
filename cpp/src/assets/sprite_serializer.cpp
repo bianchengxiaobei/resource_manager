@@ -13,7 +13,10 @@ class SpriteAssetSerializer final : public ITypeSerializer {
   public:
     TypeId Type() const noexcept override { return kSpriteAssetType; }
     std::string_view TypeName() const noexcept override { return "SpriteAsset"; }
-    std::uint32_t Version() const noexcept override { return 1; }
+    std::uint32_t Version() const noexcept override { return 2; }
+    bool SupportsVersion(const std::uint32_t version) const noexcept override {
+        return version == 1 || version == 2;
+    }
 
     Result<std::shared_ptr<AssetObject>> Create() const override {
         return std::static_pointer_cast<AssetObject>(std::make_shared<SpriteAsset>());
@@ -28,6 +31,14 @@ class SpriteAssetSerializer final : public ITypeSerializer {
         PARCEL_TRY(serialize::WriteVec2(writer, asset.pivot));
         PARCEL_TRY(writer.WriteF32(asset.pixels_per_unit));
         PARCEL_TRY(serialize::WriteVec4(writer, asset.border));
+        PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(asset.outline.size())));
+        for (const Vec2& point : asset.outline) {
+            PARCEL_TRY(serialize::WriteVec2(writer, point));
+        }
+        PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(asset.physics_shape.size())));
+        for (const Vec2& point : asset.physics_shape) {
+            PARCEL_TRY(serialize::WriteVec2(writer, point));
+        }
         return {};
     }
 
@@ -41,6 +52,23 @@ class SpriteAssetSerializer final : public ITypeSerializer {
         PARCEL_TRY_ASSIGN(asset->pivot, serialize::ReadVec2(reader));
         PARCEL_TRY_ASSIGN(asset->pixels_per_unit, reader.ReadF32());
         PARCEL_TRY_ASSIGN(asset->border, serialize::ReadVec4(reader));
+        constexpr std::uint32_t kMaxSpriteShapePoints = 4096;
+        if (reader.Remaining() != 0) {
+            PARCEL_TRY_DECL(std::uint32_t, outlineCount,
+                            ReadCount(reader, kMaxSpriteShapePoints, 8, "sprite outline"));
+            asset->outline.reserve(outlineCount);
+            for (std::uint32_t index = 0; index < outlineCount; ++index) {
+                PARCEL_TRY_DECL(Vec2, point, serialize::ReadVec2(reader));
+                asset->outline.push_back(point);
+            }
+            PARCEL_TRY_DECL(std::uint32_t, physicsCount,
+                            ReadCount(reader, kMaxSpriteShapePoints, 8, "sprite physics shape"));
+            asset->physics_shape.reserve(physicsCount);
+            for (std::uint32_t index = 0; index < physicsCount; ++index) {
+                PARCEL_TRY_DECL(Vec2, point, serialize::ReadVec2(reader));
+                asset->physics_shape.push_back(point);
+            }
+        }
         PARCEL_TRY(Finish(reader, "sprite asset"));
         return std::static_pointer_cast<AssetObject>(asset);
     }

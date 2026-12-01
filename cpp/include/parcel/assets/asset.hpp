@@ -65,6 +65,9 @@ class ITypeSerializer {
     [[nodiscard]] virtual TypeId Type() const noexcept = 0;
     [[nodiscard]] virtual std::string_view TypeName() const noexcept = 0;
     [[nodiscard]] virtual std::uint32_t Version() const noexcept = 0;
+    [[nodiscard]] virtual bool SupportsVersion(const std::uint32_t version) const noexcept {
+        return version == Version();
+    }
     [[nodiscard]] virtual Result<std::shared_ptr<AssetObject>> Create() const = 0;
     [[nodiscard]] virtual Result<void> Serialize(const AssetObject& object,
                                                  serialize::BinaryWriter& writer,

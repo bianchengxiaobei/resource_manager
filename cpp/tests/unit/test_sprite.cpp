@@ -138,6 +138,8 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     sprite.pivot = Vec2{0.25f, 0.75f};
     sprite.pixels_per_unit = 16.0f;
     sprite.border = Vec4{1.0f, 2.0f, 3.0f, 4.0f};
+    sprite.outline = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
+    sprite.physics_shape = {{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.75f}};
 
     const auto encoded = assets::EncodeAssetBytes(sprite, registry);
     REQUIRE(encoded);
@@ -151,10 +153,15 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     CHECK(result->pivot == sprite.pivot);
     CHECK(result->pixels_per_unit == sprite.pixels_per_unit);
     CHECK(result->border == sprite.border);
+    CHECK(result->outline == sprite.outline);
+    CHECK(result->physics_shape == sprite.physics_shape);
 
     const assets::ITypeSerializer* serializer = registry.Find(assets::kSpriteAssetType);
     REQUIRE(serializer != nullptr);
     CHECK(serializer->TypeName() == "SpriteAsset");
+    CHECK(serializer->Version() == 2);
+    CHECK(serializer->SupportsVersion(1));
+    CHECK(serializer->SupportsVersion(2));
     std::vector<AssetGuid> references;
     REQUIRE(serializer->CollectReferences(sprite, references));
     REQUIRE(references.size() == 1);
@@ -237,6 +244,8 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
         "pivot": [0.25, 0.75],
         "pixelsPerUnit": 16,
         "border": [1, 2, 3, 4],
+        "outline": [[0, 0], [1, 0], [1, 1], [0, 1]],
+        "physicsShape": [[0.25, 0.25], [0.75, 0.25], [0.5, 0.75]],
         "name": "hero"
     })");
 
@@ -264,6 +273,8 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
     CHECK(sprite->pivot == (Vec2{0.25f, 0.75f}));
     CHECK(sprite->pixels_per_unit == 16.0f);
     CHECK(sprite->border == (Vec4{1.0f, 2.0f, 3.0f, 4.0f}));
+    CHECK(sprite->outline.size() == 4);
+    CHECK(sprite->physics_shape.size() == 3);
 
     auto textureMeta = import::LoadAssetMetaFile(ToUtf8(source / "hero.tga.parcelmeta"));
     REQUIRE(textureMeta);
@@ -288,7 +299,9 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
         "pixelsPerUnit": 8,
         "sprites": [
             {"id": "frame_a", "name": "A", "rect": [0, 0, 1, 1], "alignment": "top-left"},
-            {"id": "frame_b", "name": "B", "rect": [1, 0, 1, 1], "border": [1, 0, 0, 0]},
+            {"id": "frame_b", "name": "B", "rect": [1, 0, 1, 1], "border": [1, 0, 0, 0],
+             "outline": [[0, 0], [1, 0], [1, 1]],
+             "physicsShape": [[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]]},
             {"id": "frame_c", "name": "C", "rect": [0, 1, 1, 1], "pivot": [0.25, 0.75]},
             {"id": "frame_d", "name": "D", "rect": [1, 1, 1, 1], "alignment": "custom",
              "pivot": [1, 0]}
@@ -354,6 +367,8 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     CHECK(frameB.rect == (Vec4{1.0f, 0.0f, 1.0f, 1.0f}));
     CHECK(frameB.pivot == (Vec2{0.5f, 0.5f}));
     CHECK(frameB.border == (Vec4{1.0f, 0.0f, 0.0f, 0.0f}));
+    CHECK(frameB.outline.size() == 3);
+    CHECK(frameB.physics_shape.size() == 3);
 
     const SpriteAsset frameC = decode("frame_c");
     CHECK(frameC.pivot == (Vec2{0.25f, 0.75f}));
@@ -502,6 +517,12 @@ TEST_CASE("spritesheet importer rejects invalid rect border and pivot") {
         "sprites": [{"id": "frame", "name": "A", "rect": [0, 0, 0, 1]}]
     })",
                             "width and height");
+    CheckSpriteSheetFailure(R"({
+        "texture": "hero.tga",
+        "sprites": [{"id": "frame", "name": "A", "rect": [0, 0, 1, 1],
+                     "physicsShape": [[0, 0], [2, 0], [0, 1]]}]
+    })",
+                            "normalized");
 }
 
 TEST_CASE("sprite importer rejects a texture outside the import set") {

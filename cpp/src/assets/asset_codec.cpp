@@ -110,7 +110,7 @@ Result<std::shared_ptr<AssetObject>> DecodeAsset(const serialize::AssetFileReade
     bool type_declared = false;
     for (const serialize::AssetTypeView& type_view : reader.Types()) {
         if (type_view.type_id == object_view.type_id) {
-            if (type_view.serializer_version != serializer->Version()) {
+            if (!serializer->SupportsVersion(type_view.serializer_version)) {
                 return MakeError(ErrorCode::Unsupported, "unsupported asset serializer version");
             }
             type_declared = true;
@@ -175,7 +175,7 @@ Result<DecodedAssetFile> DecodeAssetFileBytes(std::span<const std::byte> data,
         bool declared = false;
         for (const auto& type : reader.Types()) {
             if (type.type_id == object.type_id &&
-                type.serializer_version == serializer->Version()) {
+                serializer->SupportsVersion(type.serializer_version)) {
                 declared = true;
                 break;
             }

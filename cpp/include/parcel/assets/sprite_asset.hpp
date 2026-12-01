@@ -4,6 +4,7 @@
 #include "parcel/math.hpp"
 
 #include <string>
+#include <vector>
 
 namespace parcel::assets {
 
@@ -24,6 +25,12 @@ class SpriteAsset final : public AssetObject {
     float pixels_per_unit = 100.0f;
     // 9-slice border in pixels: left, bottom, right, top.
     Vec4 border{};
+    // Sprite-local normalized contours in [0, 1], origin top-left,
+    // x-right/y-down. The last point connects to the first. An empty physics
+    // shape falls back to the full sprite rectangle when a planar collider is
+    // baked; authored shapes should contain at least three points.
+    std::vector<Vec2> outline;
+    std::vector<Vec2> physics_shape;
     std::string name;
 
     friend bool operator==(const SpriteAsset&, const SpriteAsset&) = default;

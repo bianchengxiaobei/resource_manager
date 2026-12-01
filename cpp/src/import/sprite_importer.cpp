@@ -129,6 +129,40 @@ core::Result<Vec4> ReadVec4(const assets::JsonValue* value, std::string_view con
     return result;
 }
 
+core::Result<std::vector<Vec2>> ReadShapePoints(const assets::JsonValue* value,
+                                                std::string_view context) {
+    std::vector<Vec2> points;
+    if (value == nullptr) {
+        return points;
+    }
+    if (!value->IsArray()) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + " must be an array of [x, y] points");
+    }
+    constexpr std::size_t kMaxShapePoints = 4096;
+    if (value->array_value.size() > kMaxShapePoints) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + " has too many points");
+    }
+    points.reserve(value->array_value.size());
+    for (std::size_t index = 0; index < value->array_value.size(); ++index) {
+        const std::string pointContext =
+            std::string(context) + "[" + std::to_string(index) + "]";
+        auto point = ReadVec2(&value->array_value[index], pointContext, Vec2{});
+        if (!point) {
+            return std::move(point).TakeError();
+        }
+        const Vec2 resolved = point.Value();
+        if (resolved.x < 0.0f || resolved.x > 1.0f || resolved.y < 0.0f ||
+            resolved.y > 1.0f) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             pointContext + " must be normalized to [0, 1]");
+        }
+        points.push_back(resolved);
+    }
+    return points;
+}
+
 enum class SpriteAlignment : std::uint8_t {
     Center = 0,
     TopLeft = 1,
@@ -314,7 +348,7 @@ core::Result<std::string> ResolveProjectRelative(std::string_view project_root,
 class SpriteImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "sprite"; }
-    std::uint32_t Version() const noexcept override { return 1; }
+    std::uint32_t Version() const noexcept override { return 2; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".sprite" || extension == ".spr";
@@ -406,6 +440,17 @@ class SpriteImporter final : public IAssetImporter {
             return std::move(border).TakeError().WithPath(request.source_path);
         }
         sprite.border = border.Value();
+        auto outline = ReadShapePoints(root.Find("outline"), "sprite 'outline'");
+        if (!outline) {
+            return std::move(outline).TakeError().WithPath(request.source_path);
+        }
+        sprite.outline = std::move(outline).Value();
+        auto physicsShape =
+            ReadShapePoints(root.Find("physicsShape"), "sprite 'physicsShape'");
+        if (!physicsShape) {
+            return std::move(physicsShape).TakeError().WithPath(request.source_path);
+        }
+        sprite.physics_shape = std::move(physicsShape).Value();
 
         ImportResult result;
         CookedAsset cooked;
@@ -423,7 +468,7 @@ class SpriteImporter final : public IAssetImporter {
 class SpriteSheetImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "spritesheet"; }
-    std::uint32_t Version() const noexcept override { return 1; }
+    std::uint32_t Version() const noexcept override { return 2; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".spritesheet";
@@ -510,6 +555,8 @@ class SpriteSheetImporter final : public IAssetImporter {
             Vec4 rect;
             Vec2 pivot;
             Vec4 border;
+            std::vector<Vec2> outline;
+            std::vector<Vec2> physicsShape;
         };
         std::vector<SheetEntry> entries;
         entries.reserve(sprites->array_value.size());
@@ -599,8 +646,20 @@ class SpriteSheetImporter final : public IAssetImporter {
                     .WithPath(request.source_path);
             }
 
+            auto outline = ReadShapePoints(value.Find("outline"), context + ".outline");
+            if (!outline) {
+                return std::move(outline).TakeError().WithPath(request.source_path);
+            }
+            auto physicsShape =
+                ReadShapePoints(value.Find("physicsShape"), context + ".physicsShape");
+            if (!physicsShape) {
+                return std::move(physicsShape).TakeError().WithPath(request.source_path);
+            }
+
             entries.push_back(SheetEntry{id_value->string_value, name.Value(), pixel_rect,
-                                        resolved_pivot, pixel_border});
+                                        resolved_pivot, pixel_border,
+                                        std::move(outline).Value(),
+                                        std::move(physicsShape).Value()});
         }
 
         ImportResult result;
@@ -613,6 +672,8 @@ class SpriteSheetImporter final : public IAssetImporter {
             sprite.pivot = entry.pivot;
             sprite.pixels_per_unit = pixels_per_unit.Value();
             sprite.border = entry.border;
+            sprite.outline = entry.outline;
+            sprite.physics_shape = entry.physicsShape;
 
             CookedAsset cooked;
             cooked.local_id = entry.id;
