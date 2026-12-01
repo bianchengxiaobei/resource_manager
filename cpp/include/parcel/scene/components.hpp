@@ -37,6 +37,9 @@ inline constexpr ComponentTypeId kRagdollComponentType = 21;
 inline constexpr ComponentTypeId kMeshCollisionSettingsComponentType = 22;
 inline constexpr ComponentTypeId kSpriteRendererComponentType = 23;
 inline constexpr ComponentTypeId kCompoundColliderComponentType = 24;
+inline constexpr ComponentTypeId kNavAgentComponentType = 25;
+inline constexpr ComponentTypeId kNavMeshVolumeComponentType = 26;
+inline constexpr ComponentTypeId kBehaviorTreeComponentType = 27;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
 inline constexpr std::uint32_t kMaxMorphWeights = 256;
@@ -509,6 +512,62 @@ struct ScriptComponent {
     PropertyBag properties;
 
     friend bool operator==(const ScriptComponent&, const ScriptComponent&) = default;
+};
+
+enum class NavAgentAvoidance : std::uint8_t { None = 0, Steering = 1, Crowd = 2 };
+
+struct NavAgentComponent {
+    std::uint32_t agent_type = 0;
+    float radius = 0.4f;
+    float height = 1.8f;
+    float speed = 3.5f;
+    float acceleration = 8.0f;
+    float angular_speed = 360.0f;
+    float stopping_distance = 0.5f;
+    std::uint32_t area_mask = 0xffffffffU;
+    NavAgentAvoidance avoidance = NavAgentAvoidance::Steering;
+    bool enabled = true;
+
+    friend bool operator==(const NavAgentComponent&, const NavAgentComponent&) = default;
+};
+
+enum class NavMeshVolumeSource : std::uint8_t { Render = 0, Collision = 1, Both = 2 };
+
+struct NavMeshVolumeComponent {
+    Vec3 center{};
+    Vec3 extents{8.0f, 4.0f, 8.0f};
+    std::uint32_t agent_type = 0;
+    std::uint8_t area = 0;
+    std::uint32_t include_layers = 0xffffffffU;
+    std::uint32_t exclude_layers = 0;
+    NavMeshVolumeSource source = NavMeshVolumeSource::Both;
+    bool enabled = true;
+
+    friend bool operator==(const NavMeshVolumeComponent&,
+                           const NavMeshVolumeComponent&) = default;
+};
+
+enum class BlackboardValueType : std::uint8_t { Bool = 0, Int, Float, String, Vec3 };
+
+struct BlackboardValue {
+    std::string name;
+    BlackboardValueType type = BlackboardValueType::Bool;
+    bool bool_value = false;
+    std::int64_t int_value = 0;
+    float float_value = 0.0f;
+    std::string string_value;
+    Vec3 vec3_value{};
+
+    friend bool operator==(const BlackboardValue&, const BlackboardValue&) = default;
+};
+
+struct BehaviorTreeComponent {
+    AssetGuid asset;
+    float tick_interval = 0.1f;
+    bool enabled = true;
+    std::vector<BlackboardValue> blackboard;
+
+    friend bool operator==(const BehaviorTreeComponent&, const BehaviorTreeComponent&) = default;
 };
 
 } // namespace parcel::scene

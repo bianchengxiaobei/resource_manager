@@ -1239,6 +1239,169 @@ ComponentCodec<ScriptComponent>::Decode(std::span<const std::byte> payload) {
     return value;
 }
 
+Result<std::vector<std::byte>> ComponentCodec<NavAgentComponent>::Encode(
+    const NavAgentComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU32(value.agent_type));
+    PARCEL_TRY(writer.WriteF32(value.radius));
+    PARCEL_TRY(writer.WriteF32(value.height));
+    PARCEL_TRY(writer.WriteF32(value.speed));
+    PARCEL_TRY(writer.WriteF32(value.acceleration));
+    PARCEL_TRY(writer.WriteF32(value.angular_speed));
+    PARCEL_TRY(writer.WriteF32(value.stopping_distance));
+    PARCEL_TRY(writer.WriteU32(value.area_mask));
+    PARCEL_TRY(WriteEnum(writer, value.avoidance));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<NavAgentComponent> ComponentCodec<NavAgentComponent>::Decode(
+    std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    NavAgentComponent value;
+    PARCEL_TRY_ASSIGN(value.agent_type, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.radius, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.height, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.speed, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.acceleration, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.angular_speed, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.stopping_distance, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.area_mask, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.avoidance, ReadEnum<NavAgentAvoidance>(reader, 2));
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    if (!std::isfinite(value.radius) || value.radius <= 0.0f || !std::isfinite(value.height) ||
+        value.height <= 0.0f || !std::isfinite(value.speed) || value.speed < 0.0f ||
+        !std::isfinite(value.acceleration) || value.acceleration < 0.0f ||
+        !std::isfinite(value.angular_speed) || value.angular_speed < 0.0f ||
+        !std::isfinite(value.stopping_distance) || value.stopping_distance < 0.0f) {
+        return MakeError(ErrorCode::Corrupt, "nav agent values are invalid");
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>> ComponentCodec<NavMeshVolumeComponent>::Encode(
+    const NavMeshVolumeComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(serialize::WriteVec3(writer, value.center));
+    PARCEL_TRY(serialize::WriteVec3(writer, value.extents));
+    PARCEL_TRY(writer.WriteU32(value.agent_type));
+    PARCEL_TRY(writer.WriteU8(value.area));
+    PARCEL_TRY(writer.WriteU32(value.include_layers));
+    PARCEL_TRY(writer.WriteU32(value.exclude_layers));
+    PARCEL_TRY(WriteEnum(writer, value.source));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<NavMeshVolumeComponent> ComponentCodec<NavMeshVolumeComponent>::Decode(
+    std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    NavMeshVolumeComponent value;
+    PARCEL_TRY_ASSIGN(value.center, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.extents, serialize::ReadVec3(reader));
+    PARCEL_TRY_ASSIGN(value.agent_type, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.area, reader.ReadU8());
+    PARCEL_TRY_ASSIGN(value.include_layers, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.exclude_layers, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.source, ReadEnum<NavMeshVolumeSource>(reader, 2));
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    if (!std::isfinite(value.extents.x) || value.extents.x < 0.0f ||
+        !std::isfinite(value.extents.y) || value.extents.y < 0.0f ||
+        !std::isfinite(value.extents.z) || value.extents.z < 0.0f) {
+        return MakeError(ErrorCode::Corrupt, "nav mesh volume extents are invalid");
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>> ComponentCodec<BehaviorTreeComponent>::Encode(
+    const BehaviorTreeComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(WriteGuid(writer, value.asset));
+    PARCEL_TRY(writer.WriteF32(value.tick_interval));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.blackboard.size())));
+    for (const BlackboardValue& entry : value.blackboard) {
+        PARCEL_TRY(writer.WriteString(entry.name));
+        PARCEL_TRY(WriteEnum(writer, entry.type));
+        switch (entry.type) {
+        case BlackboardValueType::Bool:
+            PARCEL_TRY(writer.WriteBool(entry.bool_value));
+            break;
+        case BlackboardValueType::Int:
+            PARCEL_TRY(writer.WriteI64(entry.int_value));
+            break;
+        case BlackboardValueType::Float:
+            PARCEL_TRY(writer.WriteF32(entry.float_value));
+            break;
+        case BlackboardValueType::String:
+            PARCEL_TRY(writer.WriteString(entry.string_value));
+            break;
+        case BlackboardValueType::Vec3:
+            PARCEL_TRY(serialize::WriteVec3(writer, entry.vec3_value));
+            break;
+        default:
+            return MakeError(ErrorCode::InvalidArgument, "unknown blackboard value type");
+        }
+    }
+    return writer.Release();
+}
+
+Result<BehaviorTreeComponent> ComponentCodec<BehaviorTreeComponent>::Decode(
+    std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    BehaviorTreeComponent value;
+    PARCEL_TRY_ASSIGN(value.asset, ReadGuid(reader));
+    PARCEL_TRY_ASSIGN(value.tick_interval, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    if (!std::isfinite(value.tick_interval) || value.tick_interval < 0.0f) {
+        return MakeError(ErrorCode::Corrupt, "behavior tree tick interval is invalid");
+    }
+    PARCEL_TRY_DECL(std::uint32_t, count, ReadEntryCount(reader, 12, "blackboard value"));
+    value.blackboard.reserve(count);
+    for (std::uint32_t index = 0; index < count; ++index) {
+        BlackboardValue entry;
+        PARCEL_TRY_DECL(std::string_view, name, reader.ReadString());
+        if (name.empty()) {
+            return MakeError(ErrorCode::Corrupt, "blackboard value name is empty");
+        }
+        entry.name.assign(name);
+        PARCEL_TRY_ASSIGN(entry.type, ReadEnum<BlackboardValueType>(reader, 4));
+        switch (entry.type) {
+        case BlackboardValueType::Bool:
+            PARCEL_TRY_ASSIGN(entry.bool_value, reader.ReadBool());
+            break;
+        case BlackboardValueType::Int:
+            PARCEL_TRY_ASSIGN(entry.int_value, reader.ReadI64());
+            break;
+        case BlackboardValueType::Float:
+            PARCEL_TRY_ASSIGN(entry.float_value, reader.ReadF32());
+            break;
+        case BlackboardValueType::String: {
+            PARCEL_TRY_DECL(std::string_view, text, reader.ReadString());
+            entry.string_value.assign(text);
+            break;
+        }
+        case BlackboardValueType::Vec3:
+            PARCEL_TRY_ASSIGN(entry.vec3_value, serialize::ReadVec3(reader));
+            break;
+        default:
+            return MakeError(ErrorCode::Corrupt, "unknown blackboard value type");
+        }
+        value.blackboard.push_back(std::move(entry));
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<void> CollectBehaviorTree(std::span<const std::byte> payload, std::vector<AssetGuid>& out) {
+    PARCEL_TRY_DECL(BehaviorTreeComponent, value,
+                    ComponentCodec<BehaviorTreeComponent>::Decode(payload));
+    AddReference(out, value.asset);
+    return {};
+}
+
 ComponentRegistry StandardRegistry() {
     ComponentRegistry registry;
     const auto add = [&registry](ComponentTypeInfo info) { registry.Register(info).Value(); };
@@ -1301,6 +1464,14 @@ ComponentRegistry StandardRegistry() {
          kStandardComponentSchemaVersion, nullptr});
     add({kScriptComponentType, std::string(ComponentCodec<ScriptComponent>::type_name),
          kStandardComponentSchemaVersion, CollectScript});
+    add({kNavAgentComponentType, std::string(ComponentCodec<NavAgentComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kNavMeshVolumeComponentType,
+         std::string(ComponentCodec<NavMeshVolumeComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kBehaviorTreeComponentType,
+         std::string(ComponentCodec<BehaviorTreeComponent>::type_name),
+         kStandardComponentSchemaVersion, CollectBehaviorTree});
     return registry;
 }
 

@@ -5,6 +5,7 @@
 #include "parcel/scene/scene_loader.hpp"
 #include "parcel/serialize/math_io.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <string>
 #include <vector>
@@ -418,4 +419,55 @@ TEST_CASE("scene loader contract creates and destroys a mock instance") {
     CHECK(instance.Value().entities.size() == 2);
     CHECK(loader.Destroy(instance.Value()));
     CHECK(instance.Value().entities.empty());
+}
+
+TEST_CASE("AI component codecs and references round-trip") {
+    parcel::scene::NavAgentComponent agent;
+    agent.agent_type = 1;
+    agent.speed = 5.0f;
+    agent.avoidance = parcel::scene::NavAgentAvoidance::Crowd;
+    CheckComponentRoundTrip(agent);
+
+    parcel::scene::NavMeshVolumeComponent volume;
+    volume.center = {1.0f, 0.0f, 2.0f};
+    volume.extents = {10.0f, 4.0f, 6.0f};
+    volume.source = parcel::scene::NavMeshVolumeSource::Collision;
+    CheckComponentRoundTrip(volume);
+
+    parcel::scene::BehaviorTreeComponent tree;
+    tree.asset = Guid('f');
+    tree.tick_interval = 0.25f;
+    parcel::scene::BlackboardValue bool_value;
+    bool_value.name = "alert";
+    bool_value.type = parcel::scene::BlackboardValueType::Bool;
+    bool_value.bool_value = true;
+    tree.blackboard.push_back(bool_value);
+    parcel::scene::BlackboardValue vec_value;
+    vec_value.name = "home";
+    vec_value.type = parcel::scene::BlackboardValueType::Vec3;
+    vec_value.vec3_value = {1.0f, 2.0f, 3.0f};
+    tree.blackboard.push_back(vec_value);
+    CheckComponentRoundTrip(tree);
+
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kNavAgentComponentType) != nullptr);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kNavMeshVolumeComponentType) != nullptr);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kBehaviorTreeComponentType) != nullptr);
+
+    SceneData scene = MakeScene();
+    AddComponent(scene, {2}, agent);
+    AddComponent(scene, {2}, volume);
+    AddComponent(scene, {2}, tree);
+
+    std::vector<AssetGuid> references;
+    REQUIRE(parcel::scene::CollectSceneReferences(scene, StandardComponentRegistry(), references));
+    CHECK(std::find(references.begin(), references.end(), Guid('f')) != references.end());
+
+    const auto encoded = parcel::scene::EncodeScene(scene, StandardComponentRegistry());
+    REQUIRE(encoded);
+    const auto decoded =
+        parcel::scene::DecodeScene(encoded.Value(), StandardComponentRegistry());
+    REQUIRE(decoded);
+    CHECK(decoded.Value().FindComponent(parcel::scene::kNavAgentComponentType) != nullptr);
+    CHECK(decoded.Value().FindComponent(parcel::scene::kNavMeshVolumeComponentType) != nullptr);
+    CHECK(decoded.Value().FindComponent(parcel::scene::kBehaviorTreeComponentType) != nullptr);
 }

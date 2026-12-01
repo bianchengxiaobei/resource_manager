@@ -207,6 +207,30 @@ template <> struct ComponentCodec<ScriptComponent> {
     static Result<ScriptComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<NavAgentComponent> {
+    static constexpr ComponentTypeId type_id = kNavAgentComponentType;
+    static constexpr std::string_view type_name = "NavAgentComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const NavAgentComponent& value);
+    static Result<NavAgentComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<NavMeshVolumeComponent> {
+    static constexpr ComponentTypeId type_id = kNavMeshVolumeComponentType;
+    static constexpr std::string_view type_name = "NavMeshVolumeComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const NavMeshVolumeComponent& value);
+    static Result<NavMeshVolumeComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<BehaviorTreeComponent> {
+    static constexpr ComponentTypeId type_id = kBehaviorTreeComponentType;
+    static constexpr std::string_view type_name = "BehaviorTreeComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const BehaviorTreeComponent& value);
+    static Result<BehaviorTreeComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <typename T> Result<std::vector<std::byte>> EncodeComponent(const T& value) {
     return ComponentCodec<T>::Encode(value);
 }
