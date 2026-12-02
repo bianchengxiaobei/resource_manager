@@ -329,7 +329,11 @@ struct AnimationChannel {
 | RigidBodyComponent | motion type / mass / drag / angularDrag / gravity / constraints / interpolation |
 | ColliderComponent | shape（Box/Sphere/Capsule/Mesh/ConvexHull）/ size / offset / trigger / friction / restitution / layer / mask |
 | MeshCollisionSettingsComponent | double-sided / convex / walkable（SceneResolve 生成 MeshCollision 时携带） |
-| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows / target size / draw mode / tile mode / sort point |
+| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows / target size / draw mode / tile mode / sort point / mask interaction (extension v2) |
+| SpriteMaskComponent | mask sprite GUID / alpha cutoff / front range / back range / enabled (type 28) |
+| RigidBody2DComponent | motion type / mass / gravity scale / linear and angular damping / fixed rotation / enabled (type 29) |
+| Collider2DComponent | shape（Box/Circle/Capsule/Polygon/Edge/Sprite）/ size / radius / offset / points / trigger / friction / restitution / layer / mask / enabled (type 30) |
+| Joint2DComponent | connected entity / kind（Distance/Revolute/Prismatic/Weld/Wheel）/ anchors / axis / length / limits / motor / spring / collideConnected / enabled (type 31) |
 | CompoundColliderComponent | parts（Box/Sphere/Capsule/ConvexHull、局部 center/rotation/size、hull vertices）/ revision / trigger / friction / restitution / layer / mask |
 | CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
 | JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
@@ -340,6 +344,12 @@ struct AnimationChannel {
 | SkinComponent | joint SceneEntityId list + inverse bind matrices |
 | MorphComponent | per-object morph target weights（数量与 mesh morph target 一致） |
 
+- `SpriteRendererComponent` 保持 schema_version 1；旧 payload 无扩展块时使用默认字段，
+  extension v1 无 mask interaction（默认 None），extension v2 在 payload 尾部追加
+  `mask_interaction`。`SpriteMaskComponent` 为 type 28。
+- `RigidBody2DComponent`/`Collider2DComponent`/`Joint2DComponent` 为 type 29/30/31，
+  均为 schema_version 1；`Collider2DComponent.points` 上限 256，编码拒绝超限，
+  解码校验 payload 长度。旧场景不含这些 type 时行为不变。
 - `WheeledVehicleComponent` 保持 schema_version 1；新 payload 在旧字段后追加
   `VWH1` magic/version 与 tuning 字段。旧 payload 无扩展块时按默认值解码。
 - 组件 TypeId 稳定；自定义组件通过 `ITypeSerializer` 注册。
@@ -446,7 +456,7 @@ Hobi、hdrp-bgfx 或 EnTT。EnTT 只通过 `parcel/scene/scene_loader.hpp` 的
 | 12 | SceneAsset | PRCS scene payload 在 BlobTable |
 | 13 | IesProfileAsset | 角度/candela metadata |
 | 14 | AnimationClipAsset | channel/key metadata |
-| 15 | SpriteAsset | v3: metadata + texture GUID + pixel rect/pivot/pixels-per-unit/border + normalized outline/physics_shape contours + secondary texture bindings; v1/v2 payloads decode with empty appended data |
+| 15 | SpriteAsset | v4: runtime texture GUID + pixel rect/pivot/pixels-per-unit/border + normalized outline/physics_shape contours + secondary texture bindings + source_texture/source_rect/atlas_page atlas metadata; v1-v3 payloads decode with empty appended data |
 
 
 - 资产 object metadata 采用版本化小端二进制，由 `ITypeSerializer` 写入；

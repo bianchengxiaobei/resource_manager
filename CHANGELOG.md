@@ -6,6 +6,11 @@ All notable changes are recorded here. The project follows a pre-1.0 format.
 
 ### Added
 
+- Scene component types 29-31 add `RigidBody2DComponent`,
+  `Collider2DComponent` (Box/Circle/Capsule/Polygon/Edge/Sprite, points capped at
+  256), and `Joint2DComponent` (Distance/Revolute/Prismatic/Weld/Wheel). They are
+  registered in the standard codec and Entt loader; existing scene payloads are
+  unchanged.
 - `SpriteAsset` v3 adds optional `secondary_textures` (shader property name +
   texture GUID, at most 8) from `.sprite`/`.spritesheet` sources. Serializer
   version 3 stays backward compatible with v1/v2 payloads and registers each

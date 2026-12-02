@@ -184,6 +184,7 @@ const EnttComponentRegistry& StandardEnttComponentRegistry() {
                                 result.Register<parcel::scene::LightComponent>() &&
                                 result.Register<parcel::scene::MeshRendererComponent>() &&
                                 result.Register<parcel::scene::SpriteRendererComponent>() &&
+                                result.Register<parcel::scene::SpriteMaskComponent>() &&
                                 result.Register<parcel::scene::AnimationPlayerComponent>() &&
                                 result.Register<parcel::scene::SkinComponent>() &&
                                 result.Register<parcel::scene::MorphComponent>() &&
@@ -200,6 +201,9 @@ const EnttComponentRegistry& StandardEnttComponentRegistry() {
                                 result.Register<parcel::scene::CompoundColliderComponent>() &&
                                 result.Register<parcel::scene::CharacterControllerComponent>() &&
                                 result.Register<parcel::scene::JointComponent>() &&
+                                result.Register<parcel::scene::RigidBody2DComponent>() &&
+                                result.Register<parcel::scene::Collider2DComponent>() &&
+                                result.Register<parcel::scene::Joint2DComponent>() &&
                                 result.Register<parcel::scene::WheeledVehicleComponent>() &&
                                 result.Register<parcel::scene::RagdollComponent>() &&
                                 result.Register<parcel::scene::ScriptComponent>();

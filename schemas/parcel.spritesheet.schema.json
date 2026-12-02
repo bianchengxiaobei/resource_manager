@@ -2,19 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://parcel.local/schemas/parcel.spritesheet.schema.json",
   "title": "Parcel SpriteSheet Source",
-  "description": "Schema for a .spritesheet v5 source. Each sprite cooks to one SpriteAsset.",
+  "description": "Schema for a .spritesheet v7 source. Each sprite cooks to one SpriteAsset; atlas mode cooks page textures and remaps runtime rects; skin cooks a CPU deform lattice.",
   "type": "object",
   "additionalProperties": false,
   "required": ["texture", "sprites"],
   "properties": {
-    "version": {"type": "integer", "minimum": 1, "maximum": 5, "default": 5},
+    "version": {"type": "integer", "minimum": 1, "maximum": 7, "default": 7},
     "texture": {"type": "string", "minLength": 1},
     "pixelsPerUnit": {"type": "number", "exclusiveMinimum": 0, "default": 100},
     "atlas": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Authoring-only atlas page settings; importer v3 currently ignores this block.",
+      "description": "Atlas page settings and cook mode. mode=none keeps the original sheet; single fails on overflow; multi generates multiple pages.",
       "properties": {
+        "mode": {"type": "string", "enum": ["none", "single", "multi"], "default": "none"},
         "maxSize": {"type": "integer", "minimum": 16, "maximum": 16384, "default": 2048},
         "padding": {"type": "integer", "minimum": 0, "maximum": 64, "default": 2}
       }
@@ -22,7 +23,7 @@
     "secondaryTextures": {
       "type": "array",
       "maxItems": 8,
-      "description": "Additional textures shared by every sprite cooked from this sheet.",
+      "description": "Additional textures shared by every sprite cooked from this sheet. _AlphaTex is the built-in alpha mask; other names use stable secondary slots.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -32,7 +33,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "pattern": "^(?!(?:_MainTex|_AlphaTex)$)"
+            "pattern": "^(?!(?:_MainTex)$)"
           },
           "texture": {"type": "string", "minLength": 1}
         }
@@ -140,7 +141,7 @@
           "bones": {
             "type": "array",
             "maxItems": 256,
-            "description": "Per-sprite bone hierarchy. Authoring-only; importer v3 accepts but does not cook this block.",
+            "description": "Per-sprite bone hierarchy. Rest transforms are sprite-pixel local and serve as the skin bind pose.",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -164,6 +165,39 @@
                 },
                 "rotation": {"type": "number", "default": 0},
                 "length": {"type": "number", "exclusiveMinimum": 0, "default": 1}
+              }
+            }
+          },
+          "skin": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "CPU control lattice. Vertices are row-major, top-left first; each point carries 1-4 normalized bone weights.",
+            "required": ["columns", "rows", "weights"],
+            "properties": {
+              "columns": {"type": "integer", "minimum": 1, "maximum": 16},
+              "rows": {"type": "integer", "minimum": 1, "maximum": 16},
+              "weights": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 289,
+                "description": "Exactly (columns + 1) * (rows + 1) entries.",
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["bone", "weight"],
+                    "properties": {
+                      "bone": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._-]{1,128}$"
+                      },
+                      "weight": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+                    }
+                  }
+                }
               }
             }
           }

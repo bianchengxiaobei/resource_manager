@@ -4,6 +4,7 @@
 #include "parcel/core/path.hpp"
 #include "parcel/core/platform_file.hpp"
 #include "parcel/import/importer.hpp"
+#include "parcel/import/meta.hpp"
 #include "parcel/import/texture_dedup.hpp"
 #include "texture_decode.hpp"
 
@@ -13,12 +14,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <limits>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -129,6 +132,197 @@ core::Result<Vec4> ReadVec4(const assets::JsonValue* value, std::string_view con
     return result;
 }
 
+bool IsValidSpriteId(std::string_view id);
+
+core::Result<std::vector<assets::SpriteBone>> ReadBones(const assets::JsonValue* value,
+                                                        std::string_view context) {
+    std::vector<assets::SpriteBone> bones;
+    if (value == nullptr) {
+        return bones;
+    }
+    if (!value->IsArray()) {
+        return MakeError(ErrorCode::InvalidArgument, std::string(context) + " must be an array");
+    }
+    if (value->array_value.size() > assets::kMaxSpriteBones) {
+        return MakeError(ErrorCode::InvalidArgument, std::string(context) + " has too many bones");
+    }
+    std::unordered_map<std::string, std::size_t> ids;
+    bones.reserve(value->array_value.size());
+    for (std::size_t index = 0; index < value->array_value.size(); ++index) {
+        const assets::JsonValue& item = value->array_value[index];
+        const std::string itemContext = std::string(context) + "[" + std::to_string(index) + "]";
+        if (!item.IsObject()) {
+            return MakeError(ErrorCode::InvalidArgument, itemContext + " must be an object");
+        }
+        const assets::JsonValue* idValue = item.Find("id");
+        if (idValue == nullptr || !idValue->IsString() || !IsValidSpriteId(idValue->string_value)) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".id must be a valid identifier");
+        }
+        if (!ids.emplace(idValue->string_value, index).second) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".id duplicates '" + idValue->string_value + "'");
+        }
+        assets::SpriteBone bone;
+        bone.id = idValue->string_value;
+        const assets::JsonValue* nameValue = item.Find("name");
+        if (nameValue == nullptr) {
+            bone.name = bone.id;
+        } else if (!nameValue->IsString() || nameValue->string_value.empty() ||
+                   nameValue->string_value.size() > 128U) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".name must be a non-empty string of at most 128 "
+                                           "characters");
+        } else {
+            bone.name = nameValue->string_value;
+        }
+        const assets::JsonValue* parentValue = item.Find("parent");
+        if (parentValue != nullptr) {
+            if (!parentValue->IsString() || !IsValidSpriteId(parentValue->string_value)) {
+                return MakeError(ErrorCode::InvalidArgument,
+                                 itemContext + ".parent must be a valid bone id");
+            }
+            bone.parent = parentValue->string_value;
+        }
+        auto position = ReadVec2(item.Find("position"), itemContext + ".position", Vec2{});
+        if (!position) {
+            return std::move(position).TakeError();
+        }
+        bone.position = position.Value();
+        auto rotation = ReadNumber(item.Find("rotation"), itemContext + ".rotation", 0.0f);
+        if (!rotation) {
+            return std::move(rotation).TakeError();
+        }
+        bone.rotation = rotation.Value();
+        auto length = ReadNumber(item.Find("length"), itemContext + ".length", 1.0f);
+        if (!length) {
+            return std::move(length).TakeError();
+        }
+        if (length.Value() <= 0.0f) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             itemContext + ".length must be greater than zero");
+        }
+        bone.length = length.Value();
+        if (bone.parent == bone.id) {
+            return MakeError(ErrorCode::InvalidArgument, itemContext + " cannot parent itself");
+        }
+        bones.push_back(std::move(bone));
+    }
+    for (std::size_t index = 0; index < bones.size(); ++index) {
+        if (!bones[index].parent.empty() && !ids.contains(bones[index].parent)) {
+            return MakeError(ErrorCode::InvalidArgument, std::string(context) + "[" +
+                                                             std::to_string(index) +
+                                                             "] references a missing parent");
+        }
+        std::string_view parent = bones[index].parent;
+        std::size_t steps = 0;
+        while (!parent.empty()) {
+            if (parent == bones[index].id) {
+                return MakeError(ErrorCode::InvalidArgument, std::string(context) + "[" +
+                                                                 std::to_string(index) +
+                                                                 "] forms a parent cycle");
+            }
+            const auto found = ids.find(std::string(parent));
+            if (found == ids.end()) {
+                break;
+            }
+            parent = bones[found->second].parent;
+            if (++steps > bones.size()) {
+                return MakeError(ErrorCode::InvalidArgument, std::string(context) + "[" +
+                                                                 std::to_string(index) +
+                                                                 "] forms a parent cycle");
+            }
+        }
+    }
+    return bones;
+}
+
+core::Result<assets::SpriteSkin> ReadSkin(const assets::JsonValue* value,
+                                          const std::vector<assets::SpriteBone>& bones,
+                                          std::string_view context) {
+    assets::SpriteSkin skin;
+    if (value == nullptr) {
+        return skin;
+    }
+    if (!value->IsObject()) {
+        return MakeError(ErrorCode::InvalidArgument, std::string(context) + " must be an object");
+    }
+    const assets::JsonValue* columns = value->Find("columns");
+    const assets::JsonValue* rows = value->Find("rows");
+    if (columns == nullptr || rows == nullptr || !columns->IsNumber() || !rows->IsNumber() ||
+        std::floor(columns->number_value) != columns->number_value ||
+        std::floor(rows->number_value) != rows->number_value || columns->number_value < 1.0 ||
+        columns->number_value > static_cast<double>(assets::kMaxSpriteSkinColumns) ||
+        rows->number_value < 1.0 ||
+        rows->number_value > static_cast<double>(assets::kMaxSpriteSkinRows)) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + " requires integer columns/rows in [1, 16]");
+    }
+    skin.columns = static_cast<std::uint32_t>(columns->number_value);
+    skin.rows = static_cast<std::uint32_t>(rows->number_value);
+    const std::uint64_t pointCount =
+        static_cast<std::uint64_t>(skin.columns + 1U) * (skin.rows + 1U);
+    const assets::JsonValue* weights = value->Find("weights");
+    if (weights == nullptr || !weights->IsArray() || weights->array_value.size() != pointCount) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + ".weights must contain exactly " +
+                             std::to_string(pointCount) + " control points");
+    }
+    if (bones.empty()) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + " requires at least one bone");
+    }
+    std::unordered_map<std::string, std::uint16_t> boneIndices;
+    for (std::size_t index = 0; index < bones.size(); ++index) {
+        boneIndices.emplace(bones[index].id, static_cast<std::uint16_t>(index));
+    }
+    skin.vertices.reserve(weights->array_value.size());
+    for (std::size_t point = 0; point < weights->array_value.size(); ++point) {
+        const assets::JsonValue& pointValue = weights->array_value[point];
+        const std::string pointContext =
+            std::string(context) + ".weights[" + std::to_string(point) + "]";
+        if (!pointValue.IsArray() || pointValue.array_value.empty() ||
+            pointValue.array_value.size() > assets::kMaxSpriteSkinInfluences) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             pointContext + " must contain 1-4 influences");
+        }
+        assets::SpriteSkinVertex vertex;
+        float total = 0.0f;
+        for (const assets::JsonValue& influenceValue : pointValue.array_value) {
+            if (!influenceValue.IsObject()) {
+                return MakeError(ErrorCode::InvalidArgument,
+                                 pointContext + " influence must be an object");
+            }
+            const assets::JsonValue* boneValue = influenceValue.Find("bone");
+            const assets::JsonValue* weightValue = influenceValue.Find("weight");
+            if (boneValue == nullptr || !boneValue->IsString() || weightValue == nullptr ||
+                !weightValue->IsNumber() || !std::isfinite(weightValue->number_value) ||
+                weightValue->number_value <= 0.0) {
+                return MakeError(ErrorCode::InvalidArgument,
+                                 pointContext + " requires a bone id and positive weight");
+            }
+            const auto bone = boneIndices.find(boneValue->string_value);
+            if (bone == boneIndices.end()) {
+                return MakeError(ErrorCode::InvalidArgument, pointContext +
+                                                                 " references unknown bone '" +
+                                                                 boneValue->string_value + "'");
+            }
+            if (vertex.count >= assets::kMaxSpriteSkinInfluences) {
+                return MakeError(ErrorCode::InvalidArgument,
+                                 pointContext + " has too many influences");
+            }
+            vertex.influences[vertex.count++] = assets::SpriteSkinWeight{
+                bone->second, static_cast<float>(weightValue->number_value)};
+            total += static_cast<float>(weightValue->number_value);
+        }
+        if (std::abs(total - 1.0f) > 1.0e-4f) {
+            return MakeError(ErrorCode::InvalidArgument, pointContext + " weights must sum to 1");
+        }
+        skin.vertices.push_back(vertex);
+    }
+    return skin;
+}
+
 core::Result<std::vector<Vec2>> ReadShapePoints(const assets::JsonValue* value,
                                                 std::string_view context) {
     std::vector<Vec2> points;
@@ -158,6 +352,257 @@ core::Result<std::vector<Vec2>> ReadShapePoints(const assets::JsonValue* value,
         points.push_back(resolved);
     }
     return points;
+}
+
+std::string LowerAscii(std::string_view text);
+
+enum class AtlasMode : std::uint8_t {
+    None = 0,
+    Single = 1,
+    Multi = 2,
+};
+
+struct AtlasSettings {
+    AtlasMode mode = AtlasMode::None;
+    std::uint32_t max_size = 2048;
+    std::uint32_t padding = 2;
+};
+
+struct SheetEntry {
+    std::string id;
+    std::string name;
+    Vec4 rect;
+    Vec2 pivot;
+    Vec4 border;
+    std::vector<Vec2> outline;
+    std::vector<Vec2> physicsShape;
+    std::vector<assets::SpriteBone> bones;
+    assets::SpriteSkin skin;
+};
+
+struct AtlasPlacement {
+    std::size_t entry_index = 0;
+    std::uint32_t page_index = 0;
+    Vec4 rect{};
+};
+
+struct AtlasPagePlan {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<AtlasPlacement> placements;
+};
+
+core::Result<AtlasSettings> ReadAtlasSettings(const assets::JsonValue* value,
+                                              std::string_view context) {
+    AtlasSettings settings;
+    if (value == nullptr) {
+        return settings;
+    }
+    if (!value->IsObject()) {
+        return MakeError(ErrorCode::InvalidArgument, std::string(context) + " must be an object");
+    }
+    if (const assets::JsonValue* mode = value->Find("mode"); mode != nullptr) {
+        if (!mode->IsString()) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             std::string(context) + ".mode must be 'none', 'single' or 'multi'");
+        }
+        std::string normalized = LowerAscii(mode->string_value);
+        normalized.erase(std::remove_if(normalized.begin(), normalized.end(),
+                                        [](char character) {
+                                            return character == '-' || character == '_' ||
+                                                   std::isspace(
+                                                       static_cast<unsigned char>(character)) != 0;
+                                        }),
+                         normalized.end());
+        if (normalized == "none" || normalized.empty()) {
+            settings.mode = AtlasMode::None;
+        } else if (normalized == "single") {
+            settings.mode = AtlasMode::Single;
+        } else if (normalized == "multi" || normalized == "multiple") {
+            settings.mode = AtlasMode::Multi;
+        } else {
+            return MakeError(ErrorCode::InvalidArgument,
+                             std::string(context) + ".mode must be 'none', 'single' or 'multi'");
+        }
+    }
+    if (const assets::JsonValue* max_size = value->Find("maxSize"); max_size != nullptr) {
+        if (!max_size->IsNumber() || !std::isfinite(max_size->number_value) ||
+            std::floor(max_size->number_value) != max_size->number_value ||
+            max_size->number_value < 16.0 || max_size->number_value > 16384.0) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             std::string(context) +
+                                 ".maxSize must be an integer between 16 and 16384");
+        }
+        settings.max_size = static_cast<std::uint32_t>(max_size->number_value);
+    }
+    if (const assets::JsonValue* padding = value->Find("padding"); padding != nullptr) {
+        if (!padding->IsNumber() || !std::isfinite(padding->number_value) ||
+            std::floor(padding->number_value) != padding->number_value ||
+            padding->number_value < 0.0 || padding->number_value > 64.0) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             std::string(context) + ".padding must be an integer between 0 and 64");
+        }
+        settings.padding = static_cast<std::uint32_t>(padding->number_value);
+    }
+    if (settings.padding * 2U >= settings.max_size) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + ".padding must be smaller than half maxSize");
+    }
+    return settings;
+}
+
+core::Result<std::vector<AtlasPagePlan>> PackAtlasPages(const std::vector<SheetEntry>& entries,
+                                                        const AtlasSettings& settings) {
+    std::vector<AtlasPagePlan> pages;
+    if (settings.mode == AtlasMode::None) {
+        return pages;
+    }
+
+    struct Item {
+        std::size_t entry_index = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+    };
+    std::vector<Item> items;
+    items.reserve(entries.size());
+    const std::uint32_t available = settings.max_size - settings.padding * 2U;
+    for (std::size_t index = 0; index < entries.size(); ++index) {
+        const Vec4& rect = entries[index].rect;
+        const auto integral = [](float value) {
+            return std::isfinite(value) && std::floor(value) == value;
+        };
+        if (!integral(rect.x) || !integral(rect.y) || !integral(rect.z) || !integral(rect.w)) {
+            return MakeError(ErrorCode::InvalidArgument, "atlas sprite '" + entries[index].id +
+                                                             "' rect must use integer pixels");
+        }
+        if (rect.z > static_cast<float>(available) || rect.w > static_cast<float>(available)) {
+            return MakeError(ErrorCode::InvalidArgument, "atlas sprite '" + entries[index].id +
+                                                             "' does not fit in the atlas page");
+        }
+        const auto width = static_cast<std::uint32_t>(rect.z);
+        const auto height = static_cast<std::uint32_t>(rect.w);
+        if (width == 0 || height == 0) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             "atlas sprite '" + entries[index].id + "' has an empty rect");
+        }
+        items.push_back(Item{index, width, height});
+    }
+    std::sort(items.begin(), items.end(), [&](const Item& left, const Item& right) {
+        if (left.height != right.height) {
+            return left.height > right.height;
+        }
+        if (left.width != right.width) {
+            return left.width > right.width;
+        }
+        return entries[left.entry_index].id < entries[right.entry_index].id;
+    });
+
+    AtlasPagePlan page;
+    page.width = settings.max_size;
+    std::uint32_t cursor_x = settings.padding;
+    std::uint32_t cursor_y = settings.padding;
+    std::uint32_t shelf_height = 0;
+    bool has_entry = false;
+    const auto finish_page = [&]() {
+        if (!has_entry) {
+            return;
+        }
+        page.height = std::min(settings.max_size, cursor_y + shelf_height + settings.padding);
+        pages.push_back(std::move(page));
+        page = {};
+        page.width = settings.max_size;
+        cursor_x = settings.padding;
+        cursor_y = settings.padding;
+        shelf_height = 0;
+        has_entry = false;
+    };
+
+    for (const Item& item : items) {
+        std::uint32_t next_x = cursor_x;
+        std::uint32_t next_y = cursor_y;
+        bool new_shelf = false;
+        if (has_entry && cursor_x + item.width + settings.padding > settings.max_size) {
+            next_x = settings.padding;
+            next_y = cursor_y + shelf_height + settings.padding;
+            new_shelf = true;
+        }
+        if (next_y + item.height + settings.padding > settings.max_size) {
+            if (settings.mode == AtlasMode::Single) {
+                return MakeError(ErrorCode::InvalidArgument,
+                                 "atlas.mode is single but the sprites require multiple pages");
+            }
+            finish_page();
+            next_x = settings.padding;
+            next_y = settings.padding;
+            new_shelf = true;
+        }
+        const std::uint32_t page_index = static_cast<std::uint32_t>(pages.size());
+        page.placements.push_back(
+            AtlasPlacement{item.entry_index, page_index,
+                           Vec4{static_cast<float>(next_x), static_cast<float>(next_y),
+                                static_cast<float>(item.width), static_cast<float>(item.height)}});
+        has_entry = true;
+        cursor_x = next_x + item.width + settings.padding;
+        cursor_y = next_y;
+        shelf_height = new_shelf ? item.height : std::max(shelf_height, item.height);
+    }
+    finish_page();
+    return pages;
+}
+
+bool BuildRgba8Mips(assets::TextureAsset& texture, std::uint32_t width, std::uint32_t height,
+                    std::vector<std::byte> pixels, std::string* error) {
+    if (width == 0 || height == 0 ||
+        pixels.size() != static_cast<std::size_t>(width) * height * 4U) {
+        if (error != nullptr) {
+            *error = "atlas page pixel buffer is invalid";
+        }
+        return false;
+    }
+    assets::TextureMip base;
+    base.width = width;
+    base.height = height;
+    base.row_pitch = width * 4U;
+    base.data = std::move(pixels);
+    texture.mips.push_back(std::move(base));
+    while (width > 1 || height > 1) {
+        const std::uint32_t next_width = std::max(1U, width / 2U);
+        const std::uint32_t next_height = std::max(1U, height / 2U);
+        const assets::TextureMip& previous = texture.mips.back();
+        assets::TextureMip next;
+        next.width = next_width;
+        next.height = next_height;
+        next.row_pitch = next_width * 4U;
+        next.data.resize(static_cast<std::size_t>(next_width) * next_height * 4U);
+        for (std::uint32_t y = 0; y < next_height; ++y) {
+            for (std::uint32_t x = 0; x < next_width; ++x) {
+                std::uint32_t sum[4] = {0, 0, 0, 0};
+                for (std::uint32_t dy = 0; dy < 2; ++dy) {
+                    for (std::uint32_t dx = 0; dx < 2; ++dx) {
+                        const std::uint32_t source_x = std::min(width - 1U, x * 2U + dx);
+                        const std::uint32_t source_y = std::min(height - 1U, y * 2U + dy);
+                        const std::size_t offset =
+                            static_cast<std::size_t>(source_y) * previous.row_pitch +
+                            static_cast<std::size_t>(source_x) * 4U;
+                        for (std::size_t channel = 0; channel < 4U; ++channel) {
+                            sum[channel] +=
+                                std::to_integer<std::uint8_t>(previous.data[offset + channel]);
+                        }
+                    }
+                }
+                const std::size_t offset =
+                    static_cast<std::size_t>(y) * next.row_pitch + static_cast<std::size_t>(x) * 4U;
+                for (std::size_t channel = 0; channel < 4U; ++channel) {
+                    next.data[offset + channel] = static_cast<std::byte>((sum[channel] + 2U) / 4U);
+                }
+            }
+        }
+        texture.mips.push_back(std::move(next));
+        width = next_width;
+        height = next_height;
+    }
+    texture.mip_count = static_cast<std::uint32_t>(texture.mips.size());
+    return true;
 }
 
 enum class SpriteAlignment : std::uint8_t {
@@ -372,14 +817,13 @@ ReadSecondaryTextures(const assets::JsonValue* value, const ImportRequest& reque
                              itemContext + ".name must be a non-empty string of at most 128 "
                                            "characters");
         }
-        if (std::any_of(name->string_value.begin(), name->string_value.end(),
-                        [](unsigned char character) {
-                            return character < 0x20U || character == 0x7fU;
-                        })) {
+        if (std::any_of(
+                name->string_value.begin(), name->string_value.end(),
+                [](unsigned char character) { return character < 0x20U || character == 0x7fU; })) {
             return MakeError(ErrorCode::InvalidArgument,
                              itemContext + ".name must not contain control characters");
         }
-        if (name->string_value == "_MainTex" || name->string_value == "_AlphaTex") {
+        if (name->string_value == "_MainTex") {
             return MakeError(ErrorCode::InvalidArgument, itemContext + ".name is reserved");
         }
         if (!names.insert(name->string_value).second) {
@@ -399,14 +843,13 @@ ReadSecondaryTextures(const assets::JsonValue* value, const ImportRequest& reque
         const TextureCanonicalAsset* canonical =
             FindCanonicalTextureByPath(request.texture_index, relative.Value());
         if (canonical == nullptr) {
-            return MakeError(
-                       ErrorCode::NotFound,
-                       itemContext +
-                           ".texture must be imported from a texture source in the package")
+            return MakeError(ErrorCode::NotFound,
+                             itemContext +
+                                 ".texture must be imported from a texture source in the package")
                 .WithPath(std::string(texture->string_value));
         }
-        textures.push_back(assets::SpriteSecondaryTexture{name->string_value,
-                                                          canonical->asset_guid});
+        textures.push_back(
+            assets::SpriteSecondaryTexture{name->string_value, canonical->asset_guid});
     }
     return textures;
 }
@@ -515,8 +958,7 @@ class SpriteImporter final : public IAssetImporter {
             return std::move(physicsShape).TakeError().WithPath(request.source_path);
         }
         sprite.physics_shape = std::move(physicsShape).Value();
-        auto secondary =
-            ReadSecondaryTextures(root.Find("secondaryTextures"), request, "sprite");
+        auto secondary = ReadSecondaryTextures(root.Find("secondaryTextures"), request, "sprite");
         if (!secondary) {
             return std::move(secondary).TakeError().WithPath(request.source_path);
         }
@@ -546,7 +988,7 @@ class SpriteImporter final : public IAssetImporter {
 class SpriteSheetImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "spritesheet"; }
-    std::uint32_t Version() const noexcept override { return 3; }
+    std::uint32_t Version() const noexcept override { return 5; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".spritesheet";
@@ -609,6 +1051,11 @@ class SpriteSheetImporter final : public IAssetImporter {
         }
         const std::vector<assets::SpriteSecondaryTexture> secondaryTextures =
             std::move(secondary).Value();
+        auto atlas = ReadAtlasSettings(root.Find("atlas"), "spritesheet 'atlas'");
+        if (!atlas) {
+            return std::move(atlas).TakeError().WithPath(request.source_path);
+        }
+        const AtlasSettings atlasSettings = atlas.Value();
 
         const assets::JsonValue* sprites = root.Find("sprites");
         if (sprites == nullptr || !sprites->IsArray() || sprites->array_value.empty()) {
@@ -633,15 +1080,6 @@ class SpriteSheetImporter final : public IAssetImporter {
         const float texture_width = static_cast<float>(texture_size.Value().first);
         const float texture_height = static_cast<float>(texture_size.Value().second);
 
-        struct SheetEntry {
-            std::string id;
-            std::string name;
-            Vec4 rect;
-            Vec2 pivot;
-            Vec4 border;
-            std::vector<Vec2> outline;
-            std::vector<Vec2> physicsShape;
-        };
         std::vector<SheetEntry> entries;
         entries.reserve(sprites->array_value.size());
         std::unordered_set<std::string> ids;
@@ -738,41 +1176,184 @@ class SpriteSheetImporter final : public IAssetImporter {
                 return std::move(physicsShape).TakeError().WithPath(request.source_path);
             }
 
-            entries.push_back(SheetEntry{id_value->string_value, name.Value(), pixel_rect,
-                                         resolved_pivot, pixel_border, std::move(outline).Value(),
-                                         std::move(physicsShape).Value()});
+            auto bones = ReadBones(value.Find("bones"), context + ".bones");
+            if (!bones) {
+                return std::move(bones).TakeError().WithPath(request.source_path);
+            }
+            auto skin = ReadSkin(value.Find("skin"), bones.Value(), context + ".skin");
+            if (!skin) {
+                return std::move(skin).TakeError().WithPath(request.source_path);
+            }
+
+            SheetEntry entry{id_value->string_value,
+                             name.Value(),
+                             pixel_rect,
+                             resolved_pivot,
+                             pixel_border,
+                             std::move(outline).Value(),
+                             std::move(physicsShape).Value(),
+                             std::move(bones).Value(),
+                             std::move(skin).Value()};
+            entries.push_back(std::move(entry));
         }
 
-        std::vector<core::AssetGuid> dependencies{canonical->asset_guid};
-        for (const assets::SpriteSecondaryTexture& texture : secondaryTextures) {
-            if (std::find(dependencies.begin(), dependencies.end(), texture.texture) ==
-                dependencies.end()) {
-                dependencies.push_back(texture.texture);
+        auto pages = PackAtlasPages(entries, atlasSettings);
+        if (!pages) {
+            return std::move(pages).TakeError().WithPath(request.source_path);
+        }
+        std::vector<AtlasPagePlan> pagePlans = std::move(pages).Value();
+        std::vector<core::AssetGuid> pageGuids(pagePlans.size());
+        std::vector<std::shared_ptr<assets::TextureAsset>> pageTextures;
+        if (!pagePlans.empty()) {
+            const assets::JsonValue emptySettings;
+            auto decoded = DecodeTextureAsset(std::span<const std::byte>(texture_bytes.Value()),
+                                              emptySettings, canonical->relative_path);
+            if (!decoded) {
+                return std::move(decoded).TakeError().WithPath(request.source_path);
+            }
+            const std::shared_ptr<assets::TextureAsset> sourceTexture = std::move(decoded).Value();
+            if (sourceTexture == nullptr || sourceTexture->mips.empty() ||
+                sourceTexture->format != assets::TextureFormat::RGBA8) {
+                return MakeError(ErrorCode::Unsupported,
+                                 "atlas cook requires an RGBA8 LDR source texture")
+                    .WithPath(request.source_path);
+            }
+            const assets::TextureMip& sourceMip = sourceTexture->mips.front();
+            constexpr std::uint64_t kMaxAtlasPagePixels = 64ull * 1024ull * 1024ull;
+            pageTextures.reserve(pagePlans.size());
+            for (std::size_t pageIndex = 0; pageIndex < pagePlans.size(); ++pageIndex) {
+                const AtlasPagePlan& plan = pagePlans[pageIndex];
+                if (plan.width == 0 || plan.height == 0 ||
+                    static_cast<std::uint64_t>(plan.width) * plan.height > kMaxAtlasPagePixels) {
+                    return MakeError(ErrorCode::InvalidArgument,
+                                     "atlas page dimensions exceed the cook limit")
+                        .WithPath(request.source_path);
+                }
+                auto pageTexture = std::make_shared<assets::TextureAsset>();
+                pageTexture->format = assets::TextureFormat::RGBA8;
+                pageTexture->sRGB = sourceTexture->sRGB;
+                std::vector<std::byte> pixels(
+                    static_cast<std::size_t>(plan.width) * plan.height * 4U, std::byte{0});
+                for (const AtlasPlacement& placement : plan.placements) {
+                    const SheetEntry& entry = entries[placement.entry_index];
+                    const auto sourceX = static_cast<std::uint32_t>(entry.rect.x);
+                    const auto sourceY = static_cast<std::uint32_t>(entry.rect.y);
+                    const auto width = static_cast<std::uint32_t>(entry.rect.z);
+                    const auto height = static_cast<std::uint32_t>(entry.rect.w);
+                    if (sourceX + width > sourceMip.width || sourceY + height > sourceMip.height) {
+                        return MakeError(ErrorCode::InvalidArgument,
+                                         "atlas sprite rect is outside the texture bounds")
+                            .WithPath(request.source_path);
+                    }
+                    const auto destinationX = static_cast<std::uint32_t>(placement.rect.x);
+                    const auto destinationY = static_cast<std::uint32_t>(placement.rect.y);
+                    for (std::uint32_t row = 0; row < height; ++row) {
+                        const std::byte* sourceRow =
+                            sourceMip.data.data() +
+                            static_cast<std::size_t>(sourceY + row) * sourceMip.row_pitch +
+                            static_cast<std::size_t>(sourceX) * 4U;
+                        std::byte* destinationRow =
+                            pixels.data() +
+                            static_cast<std::size_t>(destinationY + row) * plan.width * 4U +
+                            static_cast<std::size_t>(destinationX) * 4U;
+                        std::memcpy(destinationRow, sourceRow,
+                                    static_cast<std::size_t>(width) * 4U);
+                    }
+                }
+                std::string mipError;
+                if (!BuildRgba8Mips(*pageTexture, plan.width, plan.height, std::move(pixels),
+                                    &mipError)) {
+                    return MakeError(ErrorCode::Internal, mipError).WithPath(request.source_path);
+                }
+                pageTextures.push_back(std::move(pageTexture));
+                pageGuids[pageIndex] = MakeSubAssetGuid(request.source_guid, "atlas",
+                                                        "atlas_page:" + std::to_string(pageIndex));
             }
         }
 
         ImportResult result;
-        result.assets.reserve(entries.size());
-        for (const SheetEntry& entry : entries) {
+        result.assets.reserve(entries.size() + pagePlans.size());
+        std::vector<core::AssetGuid> atlasDependencies;
+        for (const core::AssetGuid& pageGuid : pageGuids) {
+            if (!pageGuid.IsZero()) {
+                atlasDependencies.push_back(pageGuid);
+            }
+        }
+        for (const assets::SpriteSecondaryTexture& texture : secondaryTextures) {
+            if (std::find(atlasDependencies.begin(), atlasDependencies.end(), texture.texture) ==
+                atlasDependencies.end()) {
+                atlasDependencies.push_back(texture.texture);
+            }
+        }
+
+        std::vector<const AtlasPlacement*> placementByEntry(entries.size(), nullptr);
+        for (const AtlasPagePlan& plan : pagePlans) {
+            for (const AtlasPlacement& placement : plan.placements) {
+                if (placement.entry_index < placementByEntry.size()) {
+                    placementByEntry[placement.entry_index] = &placement;
+                }
+            }
+        }
+
+        for (std::size_t index = 0; index < entries.size(); ++index) {
+            const SheetEntry& entry = entries[index];
+            const AtlasPlacement* placement = placementByEntry[index];
+            const bool cookedAtlas = placement != nullptr;
+
             assets::SpriteAsset sprite;
             sprite.name = entry.name;
-            sprite.texture = canonical->asset_guid;
-            sprite.rect = entry.rect;
+            sprite.texture = cookedAtlas ? pageGuids[placement->page_index] : canonical->asset_guid;
+            sprite.rect = cookedAtlas ? placement->rect : entry.rect;
             sprite.pivot = entry.pivot;
             sprite.pixels_per_unit = pixels_per_unit.Value();
             sprite.border = entry.border;
             sprite.outline = entry.outline;
             sprite.physics_shape = entry.physicsShape;
             sprite.secondary_textures = secondaryTextures;
+            sprite.bones = entry.bones;
+            sprite.skin = entry.skin;
+            if (cookedAtlas) {
+                sprite.source_texture = canonical->asset_guid;
+                sprite.source_rect = entry.rect;
+                sprite.atlas_page = placement->page_index;
+            }
+
+            std::vector<core::AssetGuid> spriteDependencies;
+            spriteDependencies.push_back(sprite.texture);
+            for (const assets::SpriteSecondaryTexture& texture : secondaryTextures) {
+                if (std::find(spriteDependencies.begin(), spriteDependencies.end(),
+                              texture.texture) == spriteDependencies.end()) {
+                    spriteDependencies.push_back(texture.texture);
+                }
+            }
 
             CookedAsset cooked;
             cooked.local_id = entry.id;
             cooked.role = "spritesheet";
             cooked.object = std::make_shared<assets::SpriteAsset>(std::move(sprite));
-            cooked.dependencies = dependencies;
+            cooked.dependencies = std::move(spriteDependencies);
             result.assets.push_back(std::move(cooked));
         }
-        result.dependencies = std::move(dependencies);
+
+        for (std::size_t pageIndex = 0; pageIndex < pagePlans.size(); ++pageIndex) {
+            CookedAsset cooked;
+            cooked.guid = pageGuids[pageIndex];
+            cooked.local_id = "atlas:page:" + std::to_string(pageIndex);
+            cooked.role = "atlas";
+            cooked.object = std::move(pageTextures[pageIndex]);
+            result.assets.push_back(std::move(cooked));
+        }
+
+        if (pagePlans.empty()) {
+            result.dependencies.push_back(canonical->asset_guid);
+        }
+        for (const core::AssetGuid& dependency : atlasDependencies) {
+            if (!dependency.IsZero() &&
+                std::find(result.dependencies.begin(), result.dependencies.end(), dependency) ==
+                    result.dependencies.end()) {
+                result.dependencies.push_back(dependency);
+            }
+        }
         return result;
     }
 };

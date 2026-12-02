@@ -79,18 +79,18 @@ struct ImportResult {
 - `text/json`：TextAsset/RawFileAsset。
 - `spritesheet`：`.spritesheet` 多 Sprite 源文件 → 每个 entry 一个 `SpriteAsset`（type 15）。
 
-### 4.1 .spritesheet v5
+### 4.1 .spritesheet v7
 
-JSON Schema：`schemas/parcel.spritesheet.schema.json`。当前 importer 为 v3，读取
-v1-v5 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一写 v5。
+JSON Schema：`schemas/parcel.spritesheet.schema.json`。当前 importer 为 v5，读取
+v1-v7 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一写 v7。
 
 ```json
 {
-  "version": 5,
+  "version": 6,
   "texture": "hero.png",
   "pixelsPerUnit": 100,
-  "atlas": {"maxSize": 2048, "padding": 2},
-  "secondaryTextures": [{"name": "_NormalMap", "texture": "hero_n.png"}],
+  "atlas": {"mode": "multi", "maxSize": 2048, "padding": 2},
+  "secondaryTextures": [{"name": "_AlphaTex", "texture": "hero_a.png"}],
   "sprites": [
     {
       "id": "frame_a",
@@ -102,8 +102,19 @@ v1-v5 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一
       "outline": [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
       "physicsShape": [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
       "bones": [
-        {"id": "root", "name": "Root", "position": [16, 24], "rotation": -90, "length": 12}
-      ]
+        {"id": "root", "name": "Root", "position": [16, 24], "rotation": -90, "length": 12},
+        {"id": "tip", "name": "Tip", "parent": "root", "position": [12, 0], "rotation": 20, "length": 8}
+      ],
+      "skin": {
+        "columns": 1,
+        "rows": 1,
+        "weights": [
+          [{"bone": "root", "weight": 1}],
+          [{"bone": "tip", "weight": 1}],
+          [{"bone": "root", "weight": 1}],
+          [{"bone": "tip", "weight": 1}]
+        ]
+      }
     }
   ]
 }
@@ -118,12 +129,25 @@ v1-v5 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一
 - entry 的 `outline`/`physicsShape` 为归一化 `[0,1]` 轮廓，最多 4096 点；
   `physicsShape` 为空时 runtime 回退到 sprite 矩形，非空时物理侧至少需要 3 点。
 - `secondaryTextures` 只能位于 sheet 根部，最多 8 个，name 在 sheet 内唯一；
-  `_MainTex`/`_AlphaTex` 为保留名，texture 必须是同批导入的 texture 源。
-- `atlas` 只保存编辑器页尺寸/间距；当前 importer 不消费。`bones` 为 per-sprite
-  骨骼层级（最多 256，position/length 为 sprite 像素，rotation 为顺时针角度），
-  当前 importer 接受但不 cook；运行时由引擎作者工具或后续里程碑消费。
+  `_MainTex` 为保留名，`_AlphaTex` 可作为唯一内置 alpha mask，texture 必须是同批导入的 texture 源。
+  运行时 `_AlphaTex` 固定 slot 0，其 R 通道在 alpha clip 前乘到主纹理 alpha；
+  其他名称按名称稳定排序使用 slot 1-7，供自定义 sprite material 消费。
+- `atlas.mode` 为 `none`/`single`/`multi`，默认 `none`。`none` 保留原 sheet
+  texture；`single` 要求全部 sprite 落在一页；`multi` 生成多页。atlas cook 要求
+  sprite rect 为整数像素，生成 RGBA8 page `TextureAsset`（完整 mip 链；宽度 `maxSize`，高度为实际 shelf 高度），并把
+  `SpriteAsset.texture/rect` 指向 page 和 page-pixel rect；`source_texture`/
+  `source_rect`/`atlas_page` 记录原 sheet 坐标，其中 `source_texture` 只是
+  metadata，不作为运行时依赖。原 sheet texture 不再是 SpriteAsset 依赖。
+  `bones` 为 per-sprite 骨骼层级（最多 256，position/length 为 sprite 像素，
+  rotation 为顺时针角度）。importer v5 把 bones 和可选 `skin` cook 到
+  `SpriteAsset` v5；`skin.columns/rows` 各 1-16，`weights` 必须恰好有
+  `(columns+1)*(rows+1)` 项，按 top-left 行主序，每点 1-4 个同 sprite bone id
+  的正权重且总和为 1。无 `skin` 时 SpriteAsset 保持静态；`SpriteAsset` v1-v4
+  payload 继续可读，缺失新字段按空 bones/skin 处理。
 - 子资产 GUID 由 `sourceGuid + role("spritesheet") + id` 派生；地址为
-  `sourcePath#id`，重命名或重排 entry 不影响 GUID/地址。
+  `sourcePath#id`，重命名或重排 entry 不影响 GUID/地址。atlas page 使用
+  `role("atlas") + atlas_page:<index>` 派生 GUID，作为 sheet 的 TextureAsset
+  子资产进入依赖；它不使用 `sourcePath#id` 地址。
 - 旧 `.sprite`/`.spr` 仍由 `sprite` importer 处理，单 Sprite 行为不变。
 
 ## 5. FBX/assimp 规则

@@ -40,8 +40,13 @@ inline constexpr ComponentTypeId kCompoundColliderComponentType = 24;
 inline constexpr ComponentTypeId kNavAgentComponentType = 25;
 inline constexpr ComponentTypeId kNavMeshVolumeComponentType = 26;
 inline constexpr ComponentTypeId kBehaviorTreeComponentType = 27;
+inline constexpr ComponentTypeId kSpriteMaskComponentType = 28;
+inline constexpr ComponentTypeId kRigidBody2DComponentType = 29;
+inline constexpr ComponentTypeId kCollider2DComponentType = 30;
+inline constexpr ComponentTypeId kJoint2DComponentType = 31;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
+inline constexpr std::uint32_t kMaxCollider2DPoints = 256;
 inline constexpr std::uint32_t kMaxMorphWeights = 256;
 inline constexpr std::uint32_t kMaxCompoundColliderParts = 64;
 inline constexpr std::uint32_t kMaxCompoundPartVertices = 256;
@@ -158,6 +163,7 @@ struct MeshRendererComponent {
 enum class SpriteDrawMode : std::uint8_t { Simple = 0, Sliced = 1, Tiled = 2 };
 enum class SpriteTileMode : std::uint8_t { Continuous = 0, Adaptive = 1 };
 enum class SpriteSortPoint : std::uint8_t { Center = 0, Pivot = 1 };
+enum class SpriteMaskInteraction : std::uint8_t { None = 0, VisibleInside = 1, VisibleOutside = 2 };
 
 struct SpriteRendererComponent {
     AssetGuid sprite;
@@ -176,9 +182,20 @@ struct SpriteRendererComponent {
     SpriteDrawMode draw_mode = SpriteDrawMode::Simple;
     SpriteTileMode tile_mode = SpriteTileMode::Continuous;
     SpriteSortPoint sort_point = SpriteSortPoint::Center;
+    SpriteMaskInteraction mask_interaction = SpriteMaskInteraction::None;
 
     friend bool operator==(const SpriteRendererComponent&,
                            const SpriteRendererComponent&) = default;
+};
+
+struct SpriteMaskComponent {
+    AssetGuid sprite;
+    float alpha_cutoff = 0.5f;
+    std::int32_t front_range = 0;
+    std::int32_t back_range = 0;
+    bool enabled = true;
+
+    friend bool operator==(const SpriteMaskComponent&, const SpriteMaskComponent&) = default;
 };
 
 struct AnimationPlayerComponent {
@@ -412,6 +429,60 @@ struct JointComponent {
     float max_angle = 3.14159265f;
 
     friend bool operator==(const JointComponent&, const JointComponent&) = default;
+};
+
+struct RigidBody2DComponent {
+    MotionType motion_type = MotionType::Dynamic;
+    float mass = 1.0f;
+    float gravity_scale = 1.0f;
+    float linear_damping = 0.0f;
+    float angular_damping = 0.05f;
+    bool fixed_rotation = false;
+    bool enabled = true;
+
+    friend bool operator==(const RigidBody2DComponent&,
+                           const RigidBody2DComponent&) = default;
+};
+
+enum class Collider2DShape : std::uint8_t { Box, Circle, Capsule, Polygon, Edge, Sprite };
+
+struct Collider2DComponent {
+    Collider2DShape shape = Collider2DShape::Box;
+    Vec2 size{1.0f, 1.0f};
+    float radius = 0.5f;
+    Vec2 offset{};
+    std::vector<Vec2> points;
+    bool trigger = false;
+    bool enabled = true;
+    float friction = 0.6f;
+    float restitution = 0.0f;
+    std::uint32_t layer = 0;
+    std::uint32_t mask = 0xffffffffU;
+
+    friend bool operator==(const Collider2DComponent&, const Collider2DComponent&) = default;
+};
+
+enum class Joint2DKind : std::uint8_t { Distance, Revolute, Prismatic, Weld, Wheel };
+
+struct Joint2DComponent {
+    SceneEntityId connected;
+    Joint2DKind kind = Joint2DKind::Distance;
+    Vec2 anchor_a{};
+    Vec2 anchor_b{};
+    Vec2 axis{1.0f, 0.0f};
+    float length = 1.0f;
+    bool enable_limit = false;
+    float min_limit = -1.0f;
+    float max_limit = 1.0f;
+    bool enable_motor = false;
+    float motor_speed = 0.0f;
+    float max_motor_force = 1000.0f;
+    float frequency = 0.0f;
+    float damping = 0.0f;
+    bool collide_connected = false;
+    bool enabled = true;
+
+    friend bool operator==(const Joint2DComponent&, const Joint2DComponent&) = default;
 };
 
 enum class ScriptLanguage : std::uint8_t { CSharp, Lua, Native };

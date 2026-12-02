@@ -55,6 +55,14 @@ template <> struct ComponentCodec<SpriteRendererComponent> {
     static Result<SpriteRendererComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<SpriteMaskComponent> {
+    static constexpr ComponentTypeId type_id = kSpriteMaskComponentType;
+    static constexpr std::string_view type_name = "SpriteMaskComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const SpriteMaskComponent& value);
+    static Result<SpriteMaskComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <> struct ComponentCodec<AnimationPlayerComponent> {
     static constexpr ComponentTypeId type_id = kAnimationPlayerComponentType;
     static constexpr std::string_view type_name = "AnimationPlayerComponent";
@@ -181,6 +189,30 @@ template <> struct ComponentCodec<JointComponent> {
     static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
     static Result<std::vector<std::byte>> Encode(const JointComponent& value);
     static Result<JointComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<RigidBody2DComponent> {
+    static constexpr ComponentTypeId type_id = kRigidBody2DComponentType;
+    static constexpr std::string_view type_name = "RigidBody2DComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const RigidBody2DComponent& value);
+    static Result<RigidBody2DComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<Collider2DComponent> {
+    static constexpr ComponentTypeId type_id = kCollider2DComponentType;
+    static constexpr std::string_view type_name = "Collider2DComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const Collider2DComponent& value);
+    static Result<Collider2DComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<Joint2DComponent> {
+    static constexpr ComponentTypeId type_id = kJoint2DComponentType;
+    static constexpr std::string_view type_name = "Joint2DComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const Joint2DComponent& value);
+    static Result<Joint2DComponent> Decode(std::span<const std::byte> payload);
 };
 
 template <> struct ComponentCodec<WheeledVehicleComponent> {

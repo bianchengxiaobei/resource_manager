@@ -471,3 +471,53 @@ TEST_CASE("AI component codecs and references round-trip") {
     CHECK(decoded.Value().FindComponent(parcel::scene::kNavMeshVolumeComponentType) != nullptr);
     CHECK(decoded.Value().FindComponent(parcel::scene::kBehaviorTreeComponentType) != nullptr);
 }
+
+TEST_CASE("2d physics components roundtrip") {
+    parcel::scene::RigidBody2DComponent body;
+    body.motion_type = parcel::scene::MotionType::Kinematic;
+    body.mass = 2.5f;
+    body.gravity_scale = 0.25f;
+    body.linear_damping = 0.1f;
+    body.angular_damping = 0.2f;
+    body.fixed_rotation = true;
+    body.enabled = false;
+    CheckComponentRoundTrip(body);
+
+    parcel::scene::Collider2DComponent collider;
+    collider.shape = parcel::scene::Collider2DShape::Polygon;
+    collider.size = {2.0f, 3.0f};
+    collider.radius = 0.75f;
+    collider.offset = {0.5f, -0.25f};
+    collider.points = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
+    collider.trigger = true;
+    collider.enabled = false;
+    collider.friction = 0.2f;
+    collider.restitution = 0.4f;
+    collider.layer = 3;
+    collider.mask = 0x12U;
+    CheckComponentRoundTrip(collider);
+
+    parcel::scene::Joint2DComponent joint;
+    joint.connected = SceneEntityId{42};
+    joint.kind = parcel::scene::Joint2DKind::Revolute;
+    joint.anchor_a = {0.1f, 0.2f};
+    joint.anchor_b = {-0.3f, 0.4f};
+    joint.axis = {0.0f, 1.0f};
+    joint.length = 2.0f;
+    joint.enable_limit = true;
+    joint.min_limit = -1.0f;
+    joint.max_limit = 1.0f;
+    joint.enable_motor = true;
+    joint.motor_speed = 3.0f;
+    joint.max_motor_force = 50.0f;
+    joint.frequency = 4.0f;
+    joint.damping = 0.7f;
+    joint.collide_connected = true;
+    joint.enabled = false;
+    CheckComponentRoundTrip(joint);
+
+    const auto& registry = StandardComponentRegistry();
+    CHECK(registry.Find(parcel::scene::kRigidBody2DComponentType) != nullptr);
+    CHECK(registry.Find(parcel::scene::kCollider2DComponentType) != nullptr);
+    CHECK(registry.Find(parcel::scene::kJoint2DComponentType) != nullptr);
+}

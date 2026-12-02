@@ -18,7 +18,7 @@ constexpr std::uint32_t kMaxComponentEntries = 1U * 1000U * 1000U;
 constexpr std::uint32_t kWheeledVehicleTuningMagic = 0x56574831U;
 constexpr std::uint32_t kWheeledVehicleTuningVersion = 1U;
 constexpr std::uint32_t kSpriteRendererExtensionMagic = 0x32525053U;
-constexpr std::uint32_t kSpriteRendererExtensionVersion = 1U;
+constexpr std::uint32_t kSpriteRendererExtensionVersion = 2U;
 
 template <typename T> Result<T> ReadEnum(BinaryReader& reader, std::uint8_t maximum) {
     PARCEL_TRY_DECL(std::uint8_t, raw, reader.ReadU8());
@@ -135,6 +135,14 @@ Result<void> CollectSpriteRenderer(std::span<const std::byte> payload,
                                    std::vector<AssetGuid>& out) {
     PARCEL_TRY_DECL(SpriteRendererComponent, value,
                     ComponentCodec<SpriteRendererComponent>::Decode(payload));
+    AddReference(out, value.sprite);
+    return {};
+}
+
+Result<void> CollectSpriteMask(std::span<const std::byte> payload,
+                               std::vector<AssetGuid>& out) {
+    PARCEL_TRY_DECL(SpriteMaskComponent, value,
+                    ComponentCodec<SpriteMaskComponent>::Decode(payload));
     AddReference(out, value.sprite);
     return {};
 }
@@ -398,6 +406,7 @@ ComponentCodec<SpriteRendererComponent>::Encode(const SpriteRendererComponent& v
     PARCEL_TRY(WriteEnum(writer, value.draw_mode));
     PARCEL_TRY(WriteEnum(writer, value.tile_mode));
     PARCEL_TRY(WriteEnum(writer, value.sort_point));
+    PARCEL_TRY(WriteEnum(writer, value.mask_interaction));
     return writer.Release();
 }
 
@@ -423,7 +432,7 @@ ComponentCodec<SpriteRendererComponent>::Decode(std::span<const std::byte> paylo
             return MakeError(ErrorCode::Corrupt, "sprite renderer extension magic is invalid");
         }
         PARCEL_TRY_DECL(std::uint32_t, version, reader.ReadU32());
-        if (version != kSpriteRendererExtensionVersion) {
+        if (version != 1U && version != kSpriteRendererExtensionVersion) {
             return MakeError(ErrorCode::Unsupported,
                              "sprite renderer extension version is unsupported");
         }
@@ -437,6 +446,50 @@ ComponentCodec<SpriteRendererComponent>::Decode(std::span<const std::byte> paylo
         PARCEL_TRY_ASSIGN(value.sort_point,
                           ReadEnum<SpriteSortPoint>(reader, static_cast<std::uint8_t>(
                                                                  SpriteSortPoint::Pivot)));
+        if (version >= 2U) {
+            PARCEL_TRY_ASSIGN(value.mask_interaction,
+                              ReadEnum<SpriteMaskInteraction>(
+                                  reader, static_cast<std::uint8_t>(
+                                              SpriteMaskInteraction::VisibleOutside)));
+        }
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<SpriteMaskComponent>::Encode(const SpriteMaskComponent& value) {
+    if (!std::isfinite(value.alpha_cutoff) || value.alpha_cutoff < 0.0f ||
+        value.alpha_cutoff > 1.0f) {
+        return MakeError(ErrorCode::InvalidArgument, "sprite mask alpha cutoff is invalid");
+    }
+    if (value.front_range < 0 || value.back_range < 0) {
+        return MakeError(ErrorCode::InvalidArgument, "sprite mask range is negative");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(WriteGuid(writer, value.sprite));
+    PARCEL_TRY(writer.WriteF32(value.alpha_cutoff));
+    PARCEL_TRY(writer.WriteI32(value.front_range));
+    PARCEL_TRY(writer.WriteI32(value.back_range));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<SpriteMaskComponent>
+ComponentCodec<SpriteMaskComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    SpriteMaskComponent value;
+    PARCEL_TRY_ASSIGN(value.sprite, ReadGuid(reader));
+    PARCEL_TRY_ASSIGN(value.alpha_cutoff, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.front_range, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.back_range, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    if (!std::isfinite(value.alpha_cutoff) || value.alpha_cutoff < 0.0f ||
+        value.alpha_cutoff > 1.0f) {
+        return MakeError(ErrorCode::Corrupt, "sprite mask alpha cutoff is invalid");
+    }
+    if (value.front_range < 0 || value.back_range < 0) {
+        return MakeError(ErrorCode::Corrupt, "sprite mask range is negative");
     }
     PARCEL_TRY(Finish(reader));
     return value;
@@ -983,6 +1036,131 @@ ComponentCodec<JointComponent>::Decode(std::span<const std::byte> payload) {
 }
 
 Result<std::vector<std::byte>>
+ComponentCodec<RigidBody2DComponent>::Encode(const RigidBody2DComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(WriteEnum(writer, value.motion_type));
+    PARCEL_TRY(writer.WriteF32(value.mass));
+    PARCEL_TRY(writer.WriteF32(value.gravity_scale));
+    PARCEL_TRY(writer.WriteF32(value.linear_damping));
+    PARCEL_TRY(writer.WriteF32(value.angular_damping));
+    PARCEL_TRY(writer.WriteBool(value.fixed_rotation));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<RigidBody2DComponent>
+ComponentCodec<RigidBody2DComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    RigidBody2DComponent value;
+    PARCEL_TRY_ASSIGN(value.motion_type, ReadEnum<MotionType>(reader, 2));
+    PARCEL_TRY_ASSIGN(value.mass, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.gravity_scale, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.linear_damping, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.angular_damping, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.fixed_rotation, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<Collider2DComponent>::Encode(const Collider2DComponent& value) {
+    if (value.points.size() > kMaxCollider2DPoints) {
+        return MakeError(ErrorCode::InvalidArgument, "too many collider2d points");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(WriteEnum(writer, value.shape));
+    PARCEL_TRY(serialize::WriteVec2(writer, value.size));
+    PARCEL_TRY(writer.WriteF32(value.radius));
+    PARCEL_TRY(serialize::WriteVec2(writer, value.offset));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.points.size())));
+    for (const Vec2 point : value.points) {
+        PARCEL_TRY(serialize::WriteVec2(writer, point));
+    }
+    PARCEL_TRY(writer.WriteBool(value.trigger));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    PARCEL_TRY(writer.WriteF32(value.friction));
+    PARCEL_TRY(writer.WriteF32(value.restitution));
+    PARCEL_TRY(writer.WriteU32(value.layer));
+    PARCEL_TRY(writer.WriteU32(value.mask));
+    return writer.Release();
+}
+
+Result<Collider2DComponent>
+ComponentCodec<Collider2DComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    Collider2DComponent value;
+    PARCEL_TRY_ASSIGN(value.shape, ReadEnum<Collider2DShape>(reader, 5));
+    PARCEL_TRY_ASSIGN(value.size, serialize::ReadVec2(reader));
+    PARCEL_TRY_ASSIGN(value.radius, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.offset, serialize::ReadVec2(reader));
+    PARCEL_TRY_DECL(std::uint32_t, point_count,
+                    ReadEntryCount(reader, 8, "collider2d point"));
+    if (point_count > kMaxCollider2DPoints) {
+        return MakeError(ErrorCode::Corrupt, "collider2d point count exceeds limit");
+    }
+    value.points.reserve(point_count);
+    for (std::uint32_t index = 0; index < point_count; ++index) {
+        PARCEL_TRY_DECL(Vec2, point, serialize::ReadVec2(reader));
+        value.points.push_back(point);
+    }
+    PARCEL_TRY_ASSIGN(value.trigger, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.friction, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.restitution, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.layer, reader.ReadU32());
+    PARCEL_TRY_ASSIGN(value.mask, reader.ReadU32());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<Joint2DComponent>::Encode(const Joint2DComponent& value) {
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU64(value.connected.value));
+    PARCEL_TRY(WriteEnum(writer, value.kind));
+    PARCEL_TRY(serialize::WriteVec2(writer, value.anchor_a));
+    PARCEL_TRY(serialize::WriteVec2(writer, value.anchor_b));
+    PARCEL_TRY(serialize::WriteVec2(writer, value.axis));
+    PARCEL_TRY(writer.WriteF32(value.length));
+    PARCEL_TRY(writer.WriteBool(value.enable_limit));
+    PARCEL_TRY(writer.WriteF32(value.min_limit));
+    PARCEL_TRY(writer.WriteF32(value.max_limit));
+    PARCEL_TRY(writer.WriteBool(value.enable_motor));
+    PARCEL_TRY(writer.WriteF32(value.motor_speed));
+    PARCEL_TRY(writer.WriteF32(value.max_motor_force));
+    PARCEL_TRY(writer.WriteF32(value.frequency));
+    PARCEL_TRY(writer.WriteF32(value.damping));
+    PARCEL_TRY(writer.WriteBool(value.collide_connected));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<Joint2DComponent>
+ComponentCodec<Joint2DComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    Joint2DComponent value;
+    PARCEL_TRY_ASSIGN(value.connected.value, reader.ReadU64());
+    PARCEL_TRY_ASSIGN(value.kind, ReadEnum<Joint2DKind>(reader, 4));
+    PARCEL_TRY_ASSIGN(value.anchor_a, serialize::ReadVec2(reader));
+    PARCEL_TRY_ASSIGN(value.anchor_b, serialize::ReadVec2(reader));
+    PARCEL_TRY_ASSIGN(value.axis, serialize::ReadVec2(reader));
+    PARCEL_TRY_ASSIGN(value.length, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.enable_limit, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.min_limit, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_limit, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.enable_motor, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.motor_speed, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.max_motor_force, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.frequency, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.damping, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.collide_connected, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
 ComponentCodec<WheeledVehicleComponent>::Encode(const WheeledVehicleComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(writer.WriteU64(value.chassis.value));
@@ -1416,6 +1594,8 @@ ComponentRegistry StandardRegistry() {
     add({kSpriteRendererComponentType,
          std::string(ComponentCodec<SpriteRendererComponent>::type_name),
          kStandardComponentSchemaVersion, CollectSpriteRenderer});
+    add({kSpriteMaskComponentType, std::string(ComponentCodec<SpriteMaskComponent>::type_name),
+         kStandardComponentSchemaVersion, CollectSpriteMask});
     add({kAnimationPlayerComponentType,
          std::string(ComponentCodec<AnimationPlayerComponent>::type_name),
          kStandardComponentSchemaVersion, CollectAnimationPlayer});
@@ -1456,6 +1636,14 @@ ComponentRegistry StandardRegistry() {
          std::string(ComponentCodec<CompoundColliderComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kJointComponentType, std::string(ComponentCodec<JointComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kRigidBody2DComponentType,
+         std::string(ComponentCodec<RigidBody2DComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kCollider2DComponentType,
+         std::string(ComponentCodec<Collider2DComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kJoint2DComponentType, std::string(ComponentCodec<Joint2DComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kWheeledVehicleComponentType,
          std::string(ComponentCodec<WheeledVehicleComponent>::type_name),
