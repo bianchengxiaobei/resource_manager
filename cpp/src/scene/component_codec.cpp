@@ -1083,6 +1083,7 @@ ComponentCodec<Collider2DComponent>::Encode(const Collider2DComponent& value) {
     PARCEL_TRY(writer.WriteF32(value.restitution));
     PARCEL_TRY(writer.WriteU32(value.layer));
     PARCEL_TRY(writer.WriteU32(value.mask));
+    PARCEL_TRY(writer.WriteBool(value.one_way));
     return writer.Release();
 }
 
@@ -1110,6 +1111,67 @@ ComponentCodec<Collider2DComponent>::Decode(std::span<const std::byte> payload) 
     PARCEL_TRY_ASSIGN(value.restitution, reader.ReadF32());
     PARCEL_TRY_ASSIGN(value.layer, reader.ReadU32());
     PARCEL_TRY_ASSIGN(value.mask, reader.ReadU32());
+    if (!reader.IsAtEnd()) {
+        PARCEL_TRY_ASSIGN(value.one_way, reader.ReadBool());
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<WheeledVehicle2DComponent>::Encode(const WheeledVehicle2DComponent& value) {
+    if (value.wheels.size() > 64) {
+        return MakeError(ErrorCode::InvalidArgument, "too many wheeled vehicle 2d wheels");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.wheels.size())));
+    for (const WheeledVehicle2DWheelComponent& wheel : value.wheels) {
+        PARCEL_TRY(writer.WriteU64(wheel.wheel.value));
+        PARCEL_TRY(serialize::WriteVec2(writer, wheel.anchor_a));
+        PARCEL_TRY(serialize::WriteVec2(writer, wheel.anchor_b));
+        PARCEL_TRY(serialize::WriteVec2(writer, wheel.axis));
+        PARCEL_TRY(writer.WriteF32(wheel.frequency));
+        PARCEL_TRY(writer.WriteF32(wheel.damping));
+        PARCEL_TRY(writer.WriteBool(wheel.enable_limit));
+        PARCEL_TRY(writer.WriteF32(wheel.min_limit));
+        PARCEL_TRY(writer.WriteF32(wheel.max_limit));
+        PARCEL_TRY(writer.WriteBool(wheel.enable_motor));
+        PARCEL_TRY(writer.WriteF32(wheel.max_motor_torque));
+        PARCEL_TRY(writer.WriteBool(wheel.drive));
+    }
+    PARCEL_TRY(writer.WriteF32(value.motor_speed));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<WheeledVehicle2DComponent>
+ComponentCodec<WheeledVehicle2DComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    PARCEL_TRY_DECL(std::uint32_t, wheel_count,
+                    ReadEntryCount(reader, 8, "wheeled vehicle 2d wheel"));
+    if (wheel_count > 64) {
+        return MakeError(ErrorCode::Corrupt, "wheeled vehicle 2d wheel count exceeds limit");
+    }
+    WheeledVehicle2DComponent value;
+    value.wheels.reserve(wheel_count);
+    for (std::uint32_t index = 0; index < wheel_count; ++index) {
+        WheeledVehicle2DWheelComponent wheel;
+        PARCEL_TRY_ASSIGN(wheel.wheel.value, reader.ReadU64());
+        PARCEL_TRY_ASSIGN(wheel.anchor_a, serialize::ReadVec2(reader));
+        PARCEL_TRY_ASSIGN(wheel.anchor_b, serialize::ReadVec2(reader));
+        PARCEL_TRY_ASSIGN(wheel.axis, serialize::ReadVec2(reader));
+        PARCEL_TRY_ASSIGN(wheel.frequency, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.damping, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.enable_limit, reader.ReadBool());
+        PARCEL_TRY_ASSIGN(wheel.min_limit, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.max_limit, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.enable_motor, reader.ReadBool());
+        PARCEL_TRY_ASSIGN(wheel.max_motor_torque, reader.ReadF32());
+        PARCEL_TRY_ASSIGN(wheel.drive, reader.ReadBool());
+        value.wheels.push_back(wheel);
+    }
+    PARCEL_TRY_ASSIGN(value.motor_speed, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
     PARCEL_TRY(Finish(reader));
     return value;
 }
@@ -1644,6 +1706,9 @@ ComponentRegistry StandardRegistry() {
          std::string(ComponentCodec<Collider2DComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kJoint2DComponentType, std::string(ComponentCodec<Joint2DComponent>::type_name),
+         kStandardComponentSchemaVersion, nullptr});
+    add({kWheeledVehicle2DComponentType,
+         std::string(ComponentCodec<WheeledVehicle2DComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kWheeledVehicleComponentType,
          std::string(ComponentCodec<WheeledVehicleComponent>::type_name),

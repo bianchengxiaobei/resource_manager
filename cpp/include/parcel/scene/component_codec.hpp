@@ -215,6 +215,14 @@ template <> struct ComponentCodec<Joint2DComponent> {
     static Result<Joint2DComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<WheeledVehicle2DComponent> {
+    static constexpr ComponentTypeId type_id = kWheeledVehicle2DComponentType;
+    static constexpr std::string_view type_name = "WheeledVehicle2DComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const WheeledVehicle2DComponent& value);
+    static Result<WheeledVehicle2DComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <> struct ComponentCodec<WheeledVehicleComponent> {
     static constexpr ComponentTypeId type_id = kWheeledVehicleComponentType;
     static constexpr std::string_view type_name = "WheeledVehicleComponent";

@@ -332,8 +332,9 @@ struct AnimationChannel {
 | SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows / target size / draw mode / tile mode / sort point / mask interaction (extension v2) |
 | SpriteMaskComponent | mask sprite GUID / alpha cutoff / front range / back range / enabled (type 28) |
 | RigidBody2DComponent | motion type / mass / gravity scale / linear and angular damping / fixed rotation / enabled (type 29) |
-| Collider2DComponent | shape（Box/Circle/Capsule/Polygon/Edge/Sprite）/ size / radius / offset / points / trigger / friction / restitution / layer / mask / enabled (type 30) |
+| Collider2DComponent | shape（Box/Circle/Capsule/Polygon/Edge/Sprite）/ size / radius / offset / points / trigger / friction / restitution / layer / mask / one_way / enabled (type 30) |
 | Joint2DComponent | connected entity / kind（Distance/Revolute/Prismatic/Weld/Wheel）/ anchors / axis / length / limits / motor / spring / collideConnected / enabled (type 31) |
+| WheeledVehicle2DComponent | wheel entity references / anchors / axis / spring / limits / motor / drive / motor speed / enabled (type 32) |
 | CompoundColliderComponent | parts（Box/Sphere/Capsule/ConvexHull、局部 center/rotation/size、hull vertices）/ revision / trigger / friction / restitution / layer / mask |
 | CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
 | JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
@@ -348,7 +349,8 @@ struct AnimationChannel {
   extension v1 无 mask interaction（默认 None），extension v2 在 payload 尾部追加
   `mask_interaction`。`SpriteMaskComponent` 为 type 28。
 - `RigidBody2DComponent`/`Collider2DComponent`/`Joint2DComponent` 为 type 29/30/31，
-  均为 schema_version 1；`Collider2DComponent.points` 上限 256，编码拒绝超限，
+  均为 schema_version 1；`Collider2DComponent.points` 上限 256，编码拒绝超限；
+  `one_way` 为追加的可选 bool（旧 payload 缺省 false），
   解码校验 payload 长度。旧场景不含这些 type 时行为不变。
 - `WheeledVehicleComponent` 保持 schema_version 1；新 payload 在旧字段后追加
   `VWH1` magic/version 与 tuning 字段。旧 payload 无扩展块时按默认值解码。

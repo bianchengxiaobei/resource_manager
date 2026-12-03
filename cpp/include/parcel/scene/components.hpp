@@ -44,6 +44,7 @@ inline constexpr ComponentTypeId kSpriteMaskComponentType = 28;
 inline constexpr ComponentTypeId kRigidBody2DComponentType = 29;
 inline constexpr ComponentTypeId kCollider2DComponentType = 30;
 inline constexpr ComponentTypeId kJoint2DComponentType = 31;
+inline constexpr ComponentTypeId kWheeledVehicle2DComponentType = 32;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
 inline constexpr std::uint32_t kMaxCollider2DPoints = 256;
@@ -458,11 +459,39 @@ struct Collider2DComponent {
     float restitution = 0.0f;
     std::uint32_t layer = 0;
     std::uint32_t mask = 0xffffffffU;
+    bool one_way = false;
 
     friend bool operator==(const Collider2DComponent&, const Collider2DComponent&) = default;
 };
 
 enum class Joint2DKind : std::uint8_t { Distance, Revolute, Prismatic, Weld, Wheel };
+
+struct WheeledVehicle2DWheelComponent {
+    SceneEntityId wheel;
+    Vec2 anchor_a{};
+    Vec2 anchor_b{};
+    Vec2 axis{0.0f, 1.0f};
+    float frequency = 4.0f;
+    float damping = 0.7f;
+    bool enable_limit = false;
+    float min_limit = -1.0f;
+    float max_limit = 1.0f;
+    bool enable_motor = true;
+    float max_motor_torque = 1000.0f;
+    bool drive = true;
+
+    friend bool operator==(const WheeledVehicle2DWheelComponent&,
+                           const WheeledVehicle2DWheelComponent&) = default;
+};
+
+struct WheeledVehicle2DComponent {
+    std::vector<WheeledVehicle2DWheelComponent> wheels;
+    float motor_speed = 0.0f;
+    bool enabled = true;
+
+    friend bool operator==(const WheeledVehicle2DComponent&,
+                           const WheeledVehicle2DComponent&) = default;
+};
 
 struct Joint2DComponent {
     SceneEntityId connected;

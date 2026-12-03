@@ -495,7 +495,27 @@ TEST_CASE("2d physics components roundtrip") {
     collider.restitution = 0.4f;
     collider.layer = 3;
     collider.mask = 0x12U;
+    collider.one_way = true;
     CheckComponentRoundTrip(collider);
+
+    parcel::scene::WheeledVehicle2DComponent vehicle2d;
+    parcel::scene::WheeledVehicle2DWheelComponent vehicleWheel;
+    vehicleWheel.wheel = SceneEntityId{43};
+    vehicleWheel.anchor_a = {1.0f, -0.5f};
+    vehicleWheel.anchor_b = {0.0f, 0.0f};
+    vehicleWheel.axis = {0.0f, 1.0f};
+    vehicleWheel.frequency = 3.0f;
+    vehicleWheel.damping = 0.5f;
+    vehicleWheel.enable_limit = true;
+    vehicleWheel.min_limit = -0.5f;
+    vehicleWheel.max_limit = 0.5f;
+    vehicleWheel.enable_motor = true;
+    vehicleWheel.max_motor_torque = 250.0f;
+    vehicleWheel.drive = true;
+    vehicle2d.wheels.push_back(vehicleWheel);
+    vehicle2d.motor_speed = 2.0f;
+    vehicle2d.enabled = false;
+    CheckComponentRoundTrip(vehicle2d);
 
     parcel::scene::Joint2DComponent joint;
     joint.connected = SceneEntityId{42};
@@ -520,4 +540,5 @@ TEST_CASE("2d physics components roundtrip") {
     CHECK(registry.Find(parcel::scene::kRigidBody2DComponentType) != nullptr);
     CHECK(registry.Find(parcel::scene::kCollider2DComponentType) != nullptr);
     CHECK(registry.Find(parcel::scene::kJoint2DComponentType) != nullptr);
+    CHECK(registry.Find(parcel::scene::kWheeledVehicle2DComponentType) != nullptr);
 }
