@@ -144,6 +144,8 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     sprite.border = Vec4{1.0f, 2.0f, 3.0f, 4.0f};
     sprite.outline = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
     sprite.physics_shape = {{0.25f, 0.25f}, {0.75f, 0.25f}, {0.5f, 0.75f}};
+    sprite.physics_shapes = {{{0.1f, 0.1f}, {0.4f, 0.1f}, {0.4f, 0.4f}},
+                             {{0.6f, 0.6f}, {0.9f, 0.6f}, {0.9f, 0.9f}}};
     sprite.secondary_textures = {{"_NormalMap", Guid('b')}, {"_AlphaTex", Guid('c')}};
     sprite.source_texture = Guid('d');
     sprite.source_rect = {2.0f, 4.0f, 8.0f, 16.0f};
@@ -173,6 +175,7 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     CHECK(result->border == sprite.border);
     CHECK(result->outline == sprite.outline);
     CHECK(result->physics_shape == sprite.physics_shape);
+    CHECK(result->physics_shapes == sprite.physics_shapes);
     CHECK(result->secondary_textures == sprite.secondary_textures);
     CHECK(result->source_texture == sprite.source_texture);
     CHECK(result->source_rect == sprite.source_rect);
@@ -183,12 +186,13 @@ TEST_CASE("sprite asset round-trips metadata and references its texture") {
     const assets::ITypeSerializer* serializer = registry.Find(assets::kSpriteAssetType);
     REQUIRE(serializer != nullptr);
     CHECK(serializer->TypeName() == "SpriteAsset");
-    CHECK(serializer->Version() == 5);
+    CHECK(serializer->Version() == 6);
     CHECK(serializer->SupportsVersion(1));
     CHECK(serializer->SupportsVersion(2));
     CHECK(serializer->SupportsVersion(3));
     CHECK(serializer->SupportsVersion(4));
     CHECK(serializer->SupportsVersion(5));
+    CHECK(serializer->SupportsVersion(6));
     std::vector<AssetGuid> references;
     REQUIRE(serializer->CollectReferences(sprite, references));
     REQUIRE(references.size() == 3);
@@ -308,7 +312,10 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
         "pixelsPerUnit": 16,
         "border": [1, 2, 3, 4],
         "outline": [[0, 0], [1, 0], [1, 1], [0, 1]],
-        "physicsShape": [[0.25, 0.25], [0.75, 0.25], [0.5, 0.75]],
+        "physicsShapes": [
+            [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4]],
+            [[0.6, 0.6], [0.9, 0.6], [0.9, 0.9]]
+        ],
         "secondaryTextures": [
             {"name": "_NormalMap", "texture": "hero_normal.tga"},
             {"name": "_AlphaTex", "texture": "hero_mask.tga"}
@@ -342,6 +349,10 @@ TEST_CASE("sprite importer resolves a texture dependency and metadata") {
     CHECK(sprite->border == (Vec4{1.0f, 2.0f, 3.0f, 4.0f}));
     CHECK(sprite->outline.size() == 4);
     CHECK(sprite->physics_shape.size() == 3);
+    REQUIRE(sprite->physics_shapes.size() == 2);
+    CHECK(sprite->physics_shapes[0].size() == 3);
+    CHECK(sprite->physics_shapes[1][0] == (Vec2{0.6f, 0.6f}));
+    CHECK(sprite->physics_shape == sprite->physics_shapes.front());
     REQUIRE(sprite->secondary_textures.size() == 2);
     CHECK(sprite->secondary_textures[0].name == "_NormalMap");
     CHECK(sprite->secondary_textures[1].name == "_AlphaTex");
@@ -391,7 +402,10 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
              ]}},
             {"id": "frame_b", "name": "B", "rect": [1, 0, 1, 1], "border": [1, 0, 0, 0],
              "outline": [[0, 0], [1, 0], [1, 1]],
-             "physicsShape": [[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]]},
+             "physicsShapes": [
+                [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4]],
+                [[0.6, 0.6], [0.9, 0.6], [0.9, 0.9]]
+             ]},
             {"id": "frame_c", "name": "C", "rect": [0, 1, 1, 1], "pivot": [0.25, 0.75]},
             {"id": "frame_d", "name": "D", "rect": [1, 1, 1, 1], "alignment": "custom",
              "pivot": [1, 0]}
@@ -479,6 +493,9 @@ TEST_CASE("spritesheet importer cooks multiple sprites with stable sub-asset ids
     CHECK(frameB.border == (Vec4{1.0f, 0.0f, 0.0f, 0.0f}));
     CHECK(frameB.outline.size() == 3);
     CHECK(frameB.physics_shape.size() == 3);
+    REQUIRE(frameB.physics_shapes.size() == 2);
+    CHECK(frameB.physics_shapes[1].size() == 3);
+    CHECK(frameB.physics_shape == frameB.physics_shapes.front());
 
     const SpriteAsset frameC = decode("frame_c");
     CHECK(frameC.pivot == (Vec2{0.25f, 0.75f}));

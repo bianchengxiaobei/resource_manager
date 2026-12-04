@@ -916,6 +916,7 @@ Result<void> ResourcePackageImpl::Initialize(const ResourcePackageOptions& packa
     }
 
     play_mode = options.play_mode;
+    simulate_root.clear();
     simulate_assets.clear();
     simulate_manifest_path.clear();
     if (play_mode == PlayMode::EditorSimulate) {
@@ -936,6 +937,7 @@ Result<void> ResourcePackageImpl::Initialize(const ResourcePackageOptions& packa
                              "EditorSimulate mode does not support downloading")
                 .WithPackage(options.package_name);
         }
+        simulate_root = options.simulate_root;
         auto scanned = ScanSimulateAssets(options.simulate_root, simulate_assets);
         if (!scanned) {
             return std::move(scanned).TakeError();
@@ -2019,6 +2021,31 @@ ManifestPtr ResourcePackage::Manifest() const noexcept {
 
 std::shared_ptr<FileSystemHost> ResourcePackage::Host() const noexcept {
     return impl_ ? impl_->host : nullptr;
+}
+
+Result<void> ResourcePackage::RescanSimulateAssets() {
+    if (!impl_ || !impl_->initialized || impl_->destroyed) {
+        return MakeError(ErrorCode::InvalidArgument, "resource package is not initialized");
+    }
+    if (impl_->play_mode != PlayMode::EditorSimulate) {
+        return MakeError(ErrorCode::Unsupported,
+                         "simulate assets are only available in EditorSimulate mode")
+            .WithPackage(impl_->name);
+    }
+    if (impl_->simulate_root.empty()) {
+        return MakeError(ErrorCode::InvalidArgument, "simulate root is not configured")
+            .WithPackage(impl_->name);
+    }
+
+    std::unordered_map<core::AssetGuid, std::string, core::Guid128Hash> scanned_assets;
+    auto scanned = ScanSimulateAssets(impl_->simulate_root, scanned_assets);
+    if (!scanned) {
+        return std::move(scanned).TakeError();
+    }
+    std::lock_guard lock(impl_->mutex);
+    impl_->simulate_assets = std::move(scanned_assets);
+    ++impl_->generation;
+    return {};
 }
 
 Result<void> ResourcePackage::ReloadManifest() {

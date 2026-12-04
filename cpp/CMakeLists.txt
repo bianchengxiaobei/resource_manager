@@ -504,6 +504,7 @@ add_library(parcel_import STATIC
     src/import/ies_importer.cpp
     src/import/import_db.cpp
     src/import/importer.cpp
+    src/import/material_importer.cpp
     src/import/mesh_optimizer.cpp
     src/import/meta.cpp
     src/import/pipeline.cpp

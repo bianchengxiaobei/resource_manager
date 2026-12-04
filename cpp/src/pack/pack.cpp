@@ -681,6 +681,8 @@ struct Selection {
 
 struct AssetData {
     core::AssetGuid guid;
+    core::AssetGuid logical_guid;
+    std::string variant;
     std::string relative_path;
     std::string logical_path;
     std::string absolute_path;
@@ -772,16 +774,20 @@ struct CookedFile {
 
 struct SourceAssetInfo {
     core::AssetGuid group;
+    core::AssetGuid logical_guid;
     std::string source_path;
     std::string role;
     std::string local_id;
+    std::string variant;
     bool primary = false;
 };
 
 struct SourceMetaAsset {
     core::AssetGuid guid;
+    core::AssetGuid logical_guid;
     std::string role;
     std::string local_id;
+    std::string variant;
     std::size_t order = 0;
 };
 
@@ -1012,7 +1018,7 @@ Result<void> IndexSourceMetadata(PackContext& context) {
         const assets::JsonValue& root = parsed.Value();
         const assets::JsonValue* version = FindField(root, "version");
         if (!root.IsObject() || version == nullptr || !version->IsNumber() ||
-            version->number_value != 1.0) {
+            (version->number_value != 1.0 && version->number_value != 2.0)) {
             context.warnings.push_back("ignored .parcelmeta " + meta_path +
                                        ": unsupported version");
             continue;
@@ -1062,43 +1068,94 @@ Result<void> IndexSourceMetadata(PackContext& context) {
 
         std::vector<SourceMetaAsset> meta_assets;
         bool valid = true;
-        for (std::size_t index = 0; index < entries->array_value.size(); ++index) {
-            const assets::JsonValue& entry = entries->array_value[index];
-            const assets::JsonValue* guid = FindField(entry, "guid");
-            if (guid == nullptr) {
-                context.warnings.push_back("ignored .parcelmeta asset " + meta_path +
-                                           ": missing guid");
+        const auto append_assets = [&](const assets::JsonValue& asset_entries,
+                                       std::string_view variant, std::size_t order_base) {
+            if (!asset_entries.IsArray()) {
+                context.warnings.push_back("ignored .parcelmeta " + meta_path +
+                                           ": assets is not an array");
                 valid = false;
-                break;
+                return;
             }
-            auto asset_guid = ReadMetaGuid(*guid, "assets[" + std::to_string(index) + "].guid");
-            if (!asset_guid) {
-                context.warnings.push_back("ignored .parcelmeta " + meta_path + ": " +
-                                           asset_guid.GetError().ToString());
-                valid = false;
-                break;
+            for (std::size_t index = 0; index < asset_entries.array_value.size(); ++index) {
+                const assets::JsonValue& entry = asset_entries.array_value[index];
+                const assets::JsonValue* guid = FindField(entry, "guid");
+                if (guid == nullptr) {
+                    context.warnings.push_back("ignored .parcelmeta asset " + meta_path +
+                                               ": missing guid");
+                    valid = false;
+                    return;
+                }
+                auto asset_guid = ReadMetaGuid(*guid, "assets[" + std::to_string(index) + "].guid");
+                if (!asset_guid) {
+                    context.warnings.push_back("ignored .parcelmeta " + meta_path + ": " +
+                                               asset_guid.GetError().ToString());
+                    valid = false;
+                    return;
+                }
+                SourceMetaAsset meta_asset;
+                meta_asset.guid = asset_guid.Value();
+                meta_asset.order = order_base + index;
+                if (variant != "default") {
+                    meta_asset.variant = std::string(variant);
+                }
+                if (const assets::JsonValue* logical = FindField(entry, "logicalGuid");
+                    logical != nullptr) {
+                    auto logical_guid = ReadMetaGuid(*logical, "logicalGuid");
+                    if (!logical_guid) {
+                        context.warnings.push_back("ignored .parcelmeta asset " + meta_path + ": " +
+                                                   logical_guid.GetError().ToString());
+                        valid = false;
+                        return;
+                    }
+                    meta_asset.logical_guid = logical_guid.Value();
+                }
+                if (const assets::JsonValue* role = FindField(entry, "role");
+                    role != nullptr && role->IsString()) {
+                    meta_asset.role = role->string_value;
+                }
+                if (const assets::JsonValue* local_id = FindField(entry, "localId");
+                    local_id != nullptr && local_id->IsString()) {
+                    meta_asset.local_id = local_id->string_value;
+                }
+                const auto duplicate = std::find_if(meta_assets.begin(), meta_assets.end(),
+                                                    [&](const SourceMetaAsset& existing) {
+                                                        return existing.guid == meta_asset.guid;
+                                                    });
+                if (duplicate != meta_assets.end()) {
+                    context.warnings.push_back("ignored .parcelmeta asset " + meta_path +
+                                               ": duplicate guid");
+                    valid = false;
+                    return;
+                }
+                meta_assets.push_back(std::move(meta_asset));
             }
-            SourceMetaAsset meta_asset;
-            meta_asset.guid = asset_guid.Value();
-            meta_asset.order = index;
-            if (const assets::JsonValue* role = FindField(entry, "role");
-                role != nullptr && role->IsString()) {
-                meta_asset.role = role->string_value;
+        };
+        append_assets(*entries, "default", 0);
+        if (valid && version->number_value >= 2.0) {
+            if (const assets::JsonValue* variants = FindField(root, "variants");
+                variants != nullptr) {
+                if (!variants->IsArray()) {
+                    context.warnings.push_back("ignored .parcelmeta " + meta_path +
+                                               ": variants is not an array");
+                    valid = false;
+                } else {
+                    for (std::size_t variant_index = 0;
+                         variant_index < variants->array_value.size() && valid; ++variant_index) {
+                        const assets::JsonValue& variant = variants->array_value[variant_index];
+                        const assets::JsonValue* name = FindField(variant, "name");
+                        const assets::JsonValue* variant_entries = FindField(variant, "assets");
+                        if (!variant.IsObject() || name == nullptr || !name->IsString() ||
+                            name->string_value.empty() || variant_entries == nullptr) {
+                            context.warnings.push_back("ignored .parcelmeta variant " + meta_path +
+                                                       ": invalid variant");
+                            valid = false;
+                            break;
+                        }
+                        append_assets(*variant_entries, name->string_value,
+                                      (variant_index + 1U) * 1000U);
+                    }
+                }
             }
-            if (const assets::JsonValue* local_id = FindField(entry, "localId");
-                local_id != nullptr && local_id->IsString()) {
-                meta_asset.local_id = local_id->string_value;
-            }
-            const auto duplicate = std::find_if(
-                meta_assets.begin(), meta_assets.end(),
-                [&](const SourceMetaAsset& existing) { return existing.guid == meta_asset.guid; });
-            if (duplicate != meta_assets.end()) {
-                context.warnings.push_back("ignored .parcelmeta asset " + meta_path +
-                                           ": duplicate guid");
-                valid = false;
-                break;
-            }
-            meta_assets.push_back(std::move(meta_asset));
         }
         if (!valid || meta_assets.empty()) {
             continue;
@@ -1140,10 +1197,13 @@ Result<void> IndexSourceMetadata(PackContext& context) {
                 if (cooked_only && !context.file_by_guid.contains(asset.guid)) {
                     continue;
                 }
-                if (selected == nullptr ||
-                    SourceRolePriority(asset.role) < SourceRolePriority(selected->role) ||
-                    (SourceRolePriority(asset.role) == SourceRolePriority(selected->role) &&
-                     asset.order < selected->order)) {
+                const bool asset_default = asset.variant.empty();
+                const bool selected_default = selected == nullptr || selected->variant.empty();
+                if (selected == nullptr || (asset_default && !selected_default) ||
+                    (asset_default == selected_default &&
+                     (SourceRolePriority(asset.role) < SourceRolePriority(selected->role) ||
+                      (SourceRolePriority(asset.role) == SourceRolePriority(selected->role) &&
+                       asset.order < selected->order)))) {
                     selected = &asset;
                 }
             }
@@ -1157,8 +1217,17 @@ Result<void> IndexSourceMetadata(PackContext& context) {
             continue;
         }
         for (const SourceMetaAsset& asset : group.assets) {
-            SourceAssetInfo info{group_guid, group.source_path, asset.role, asset.local_id,
-                                 asset.guid == primary->guid};
+            const core::AssetGuid logical_guid =
+                asset.logical_guid.IsZero() ? asset.guid : asset.logical_guid;
+            const bool primary_variant =
+                !asset.logical_guid.IsZero() && asset.logical_guid == primary->guid;
+            SourceAssetInfo info{group_guid,
+                                 logical_guid,
+                                 group.source_path,
+                                 asset.role,
+                                 asset.local_id,
+                                 asset.variant,
+                                 asset.guid == primary->guid || primary_variant};
             const auto [it, inserted] = context.source_assets.emplace(asset.guid, std::move(info));
             if (!inserted &&
                 (it->second.group != group_guid || it->second.source_path != group.source_path)) {
@@ -1179,8 +1248,22 @@ void ApplySourceInfo(PackContext& context, AssetData& asset) {
     }
     asset.source_path = found->second.source_path;
     asset.source_group = found->second.group;
+    asset.logical_guid = found->second.logical_guid;
+    asset.variant = found->second.variant;
     if (context.config.use_source_path) {
-        if (found->second.role == "spritesheet" && !found->second.local_id.empty()) {
+        if (!found->second.variant.empty()) {
+            asset.logical_path = asset.source_path + "#v=" + found->second.variant;
+            if (!found->second.primary && !found->second.local_id.empty()) {
+                std::string local_id = found->second.local_id;
+                const std::size_t variant_suffix = local_id.find(":variant=");
+                if (variant_suffix != std::string::npos) {
+                    local_id.resize(variant_suffix);
+                }
+                if (!local_id.empty()) {
+                    asset.logical_path += "#" + local_id;
+                }
+            }
+        } else if (found->second.role == "spritesheet" && !found->second.local_id.empty()) {
             asset.logical_path = asset.source_path + "#" + found->second.local_id;
         } else if (found->second.primary) {
             asset.logical_path = asset.source_path;
@@ -1736,10 +1819,29 @@ std::string MakeAddress(const AssetData& asset, const PackContext& context) {
         value = asset.explicit_address;
         break;
     }
+    if (!asset.variant.empty() && value.find("#v=") == std::string::npos) {
+        value += "#v=" + asset.variant;
+    }
     if (context.config.location_to_lower) {
         value = LowerAscii(value);
     }
     return value;
+}
+
+Result<void> ValidateUniqueAddresses(const PackContext& context) {
+    std::map<std::string, core::AssetGuid> seen;
+    for (const auto& [guid, asset] : context.assets) {
+        if (asset.address.empty()) {
+            continue;
+        }
+        if (!seen.emplace(asset.address, guid).second) {
+            return MakeError(ErrorCode::InvalidArgument,
+                             "duplicate asset address: " + asset.address)
+                .WithAsset(guid.ToHex())
+                .WithPath(asset.source_path);
+        }
+    }
+    return {};
 }
 
 Result<void> AutoCollectShaders(PackContext& context) {
@@ -3094,6 +3196,8 @@ void FillReport(PackContext& context) {
         }
         PackAssetReport out;
         out.guid = guid;
+        out.logical_guid = asset.logical_guid.IsZero() ? guid : asset.logical_guid;
+        out.variant = asset.variant.empty() ? "default" : asset.variant;
         out.path = asset.relative_path;
         out.source_path = asset.source_path;
         out.type = asset.type_name;
@@ -3237,6 +3341,8 @@ assets::JsonValue BuildReportJson(const PackReport& report) {
         assets::JsonValue item;
         item.type = assets::JsonType::Object;
         AddString(item, "guid", asset.guid.ToHex());
+        AddString(item, "logicalGuid", asset.logical_guid.ToHex());
+        AddString(item, "variant", asset.variant);
         AddString(item, "path", asset.path);
         AddString(item, "sourcePath", asset.source_path);
         AddString(item, "type", asset.type);
@@ -3441,6 +3547,7 @@ Result<void> Build(PackContext& context) {
     PARCEL_TRY(CollectAssets(context));
     PARCEL_TRY(LoadSelectedAssets(context));
     PARCEL_TRY(AutoCollectShaders(context));
+    PARCEL_TRY(ValidateUniqueAddresses(context));
     PARCEL_TRY(AnalyzeDependencies(context));
     PARCEL_TRY(BuildBundlePlans(context));
 

@@ -354,6 +354,32 @@ core::Result<std::vector<Vec2>> ReadShapePoints(const assets::JsonValue* value,
     return points;
 }
 
+core::Result<std::vector<std::vector<Vec2>>> ReadShapePointLists(
+    const assets::JsonValue* value, std::string_view context) {
+    std::vector<std::vector<Vec2>> shapes;
+    if (value == nullptr) {
+        return shapes;
+    }
+    if (!value->IsArray()) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         std::string(context) + " must be an array of point arrays");
+    }
+    if (value->array_value.size() > assets::kMaxSpritePhysicsShapes) {
+        return MakeError(ErrorCode::InvalidArgument, std::string(context) + " has too many shapes");
+    }
+    shapes.reserve(value->array_value.size());
+    for (std::size_t index = 0; index < value->array_value.size(); ++index) {
+        const std::string shapeContext =
+            std::string(context) + "[" + std::to_string(index) + "]";
+        auto shape = ReadShapePoints(&value->array_value[index], shapeContext);
+        if (!shape) {
+            return std::move(shape).TakeError();
+        }
+        shapes.push_back(std::move(shape).Value());
+    }
+    return shapes;
+}
+
 std::string LowerAscii(std::string_view text);
 
 enum class AtlasMode : std::uint8_t {
@@ -376,6 +402,7 @@ struct SheetEntry {
     Vec4 border;
     std::vector<Vec2> outline;
     std::vector<Vec2> physicsShape;
+    std::vector<std::vector<Vec2>> physicsShapes;
     std::vector<assets::SpriteBone> bones;
     assets::SpriteSkin skin;
 };
@@ -857,7 +884,7 @@ ReadSecondaryTextures(const assets::JsonValue* value, const ImportRequest& reque
 class SpriteImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "sprite"; }
-    std::uint32_t Version() const noexcept override { return 3; }
+    std::uint32_t Version() const noexcept override { return 4; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".sprite" || extension == ".spr";
@@ -958,6 +985,15 @@ class SpriteImporter final : public IAssetImporter {
             return std::move(physicsShape).TakeError().WithPath(request.source_path);
         }
         sprite.physics_shape = std::move(physicsShape).Value();
+        auto physicsShapes =
+            ReadShapePointLists(root.Find("physicsShapes"), "sprite 'physicsShapes'");
+        if (!physicsShapes) {
+            return std::move(physicsShapes).TakeError().WithPath(request.source_path);
+        }
+        sprite.physics_shapes = std::move(physicsShapes).Value();
+        if (sprite.physics_shape.empty() && !sprite.physics_shapes.empty()) {
+            sprite.physics_shape = sprite.physics_shapes.front();
+        }
         auto secondary = ReadSecondaryTextures(root.Find("secondaryTextures"), request, "sprite");
         if (!secondary) {
             return std::move(secondary).TakeError().WithPath(request.source_path);
@@ -988,7 +1024,7 @@ class SpriteImporter final : public IAssetImporter {
 class SpriteSheetImporter final : public IAssetImporter {
   public:
     std::string_view Name() const noexcept override { return "spritesheet"; }
-    std::uint32_t Version() const noexcept override { return 5; }
+    std::uint32_t Version() const noexcept override { return 6; }
 
     bool Supports(std::string_view extension) const noexcept override {
         return extension == ".spritesheet";
@@ -1175,6 +1211,14 @@ class SpriteSheetImporter final : public IAssetImporter {
             if (!physicsShape) {
                 return std::move(physicsShape).TakeError().WithPath(request.source_path);
             }
+            auto physicsShapes =
+                ReadShapePointLists(value.Find("physicsShapes"), context + ".physicsShapes");
+            if (!physicsShapes) {
+                return std::move(physicsShapes).TakeError().WithPath(request.source_path);
+            }
+            if (physicsShape.Value().empty() && !physicsShapes.Value().empty()) {
+                physicsShape.Value() = physicsShapes.Value().front();
+            }
 
             auto bones = ReadBones(value.Find("bones"), context + ".bones");
             if (!bones) {
@@ -1192,6 +1236,7 @@ class SpriteSheetImporter final : public IAssetImporter {
                              pixel_border,
                              std::move(outline).Value(),
                              std::move(physicsShape).Value(),
+                             std::move(physicsShapes).Value(),
                              std::move(bones).Value(),
                              std::move(skin).Value()};
             entries.push_back(std::move(entry));
@@ -1309,6 +1354,7 @@ class SpriteSheetImporter final : public IAssetImporter {
             sprite.border = entry.border;
             sprite.outline = entry.outline;
             sprite.physics_shape = entry.physicsShape;
+            sprite.physics_shapes = entry.physicsShapes;
             sprite.secondary_textures = secondaryTextures;
             sprite.bones = entry.bones;
             sprite.skin = entry.skin;

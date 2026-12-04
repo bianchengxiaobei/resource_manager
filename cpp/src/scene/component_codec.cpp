@@ -18,7 +18,7 @@ constexpr std::uint32_t kMaxComponentEntries = 1U * 1000U * 1000U;
 constexpr std::uint32_t kWheeledVehicleTuningMagic = 0x56574831U;
 constexpr std::uint32_t kWheeledVehicleTuningVersion = 1U;
 constexpr std::uint32_t kSpriteRendererExtensionMagic = 0x32525053U;
-constexpr std::uint32_t kSpriteRendererExtensionVersion = 2U;
+constexpr std::uint32_t kSpriteRendererExtensionVersion = 3U;
 
 template <typename T> Result<T> ReadEnum(BinaryReader& reader, std::uint8_t maximum) {
     PARCEL_TRY_DECL(std::uint8_t, raw, reader.ReadU8());
@@ -30,6 +30,15 @@ template <typename T> Result<T> ReadEnum(BinaryReader& reader, std::uint8_t maxi
 
 template <typename T> Result<void> WriteEnum(BinaryWriter& writer, T value) {
     return writer.WriteU8(static_cast<std::uint8_t>(value));
+}
+
+template <typename T>
+Result<T> ReadBoundedEnum(BinaryReader& reader, std::uint8_t minimum, std::uint8_t maximum) {
+    PARCEL_TRY_DECL(std::uint8_t, raw, reader.ReadU8());
+    if (raw < minimum || raw > maximum) {
+        return MakeError(ErrorCode::Corrupt, "enum value is out of range");
+    }
+    return static_cast<T>(raw);
 }
 
 Result<std::uint32_t> ReadEntryCount(BinaryReader& reader, std::uint32_t minimum_entry_size,
@@ -139,11 +148,31 @@ Result<void> CollectSpriteRenderer(std::span<const std::byte> payload,
     return {};
 }
 
-Result<void> CollectSpriteMask(std::span<const std::byte> payload,
-                               std::vector<AssetGuid>& out) {
+Result<void> CollectSpriteMask(std::span<const std::byte> payload, std::vector<AssetGuid>& out) {
     PARCEL_TRY_DECL(SpriteMaskComponent, value,
                     ComponentCodec<SpriteMaskComponent>::Decode(payload));
     AddReference(out, value.sprite);
+    return {};
+}
+
+Result<void> CollectPlanarLight(std::span<const std::byte> payload, std::vector<AssetGuid>& out) {
+    PARCEL_TRY_DECL(PlanarLightComponent, value,
+                    ComponentCodec<PlanarLightComponent>::Decode(payload));
+    AddReference(out, value.cookie);
+    return {};
+}
+
+Result<void> CollectPlanarShadowCaster(std::span<const std::byte> payload,
+                                       std::vector<AssetGuid>& out) {
+    PARCEL_TRY_DECL(PlanarShadowCasterComponent, value,
+                    ComponentCodec<PlanarShadowCasterComponent>::Decode(payload));
+    AddReference(out, value.sprite);
+    return {};
+}
+
+Result<void> CollectPlanarLightSettings(std::span<const std::byte> payload,
+                                        std::vector<AssetGuid>&) {
+    PARCEL_TRY(ComponentCodec<PlanarLightSettingsComponent>::Decode(payload));
     return {};
 }
 
@@ -387,6 +416,10 @@ ComponentCodec<MeshRendererComponent>::Decode(std::span<const std::byte> payload
 
 Result<std::vector<std::byte>>
 ComponentCodec<SpriteRendererComponent>::Encode(const SpriteRendererComponent& value) {
+    if (!std::isfinite(value.normal_map_strength)) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         "sprite renderer normal map strength is invalid");
+    }
     BinaryWriter writer;
     PARCEL_TRY(WriteGuid(writer, value.sprite));
     PARCEL_TRY(serialize::WriteVec4(writer, value.color));
@@ -407,6 +440,8 @@ ComponentCodec<SpriteRendererComponent>::Encode(const SpriteRendererComponent& v
     PARCEL_TRY(WriteEnum(writer, value.tile_mode));
     PARCEL_TRY(WriteEnum(writer, value.sort_point));
     PARCEL_TRY(WriteEnum(writer, value.mask_interaction));
+    PARCEL_TRY(writer.WriteBool(value.lit));
+    PARCEL_TRY(writer.WriteF32(value.normal_map_strength));
     return writer.Release();
 }
 
@@ -432,26 +467,220 @@ ComponentCodec<SpriteRendererComponent>::Decode(std::span<const std::byte> paylo
             return MakeError(ErrorCode::Corrupt, "sprite renderer extension magic is invalid");
         }
         PARCEL_TRY_DECL(std::uint32_t, version, reader.ReadU32());
-        if (version != 1U && version != kSpriteRendererExtensionVersion) {
+        if (version == 0U || version > kSpriteRendererExtensionVersion) {
             return MakeError(ErrorCode::Unsupported,
                              "sprite renderer extension version is unsupported");
         }
         PARCEL_TRY_ASSIGN(value.size, serialize::ReadVec2(reader));
-        PARCEL_TRY_ASSIGN(value.draw_mode,
-                          ReadEnum<SpriteDrawMode>(reader, static_cast<std::uint8_t>(
-                                                               SpriteDrawMode::Tiled)));
-        PARCEL_TRY_ASSIGN(value.tile_mode,
-                          ReadEnum<SpriteTileMode>(reader, static_cast<std::uint8_t>(
-                                                                SpriteTileMode::Adaptive)));
-        PARCEL_TRY_ASSIGN(value.sort_point,
-                          ReadEnum<SpriteSortPoint>(reader, static_cast<std::uint8_t>(
-                                                                 SpriteSortPoint::Pivot)));
+        PARCEL_TRY_ASSIGN(
+            value.draw_mode,
+            ReadEnum<SpriteDrawMode>(reader, static_cast<std::uint8_t>(SpriteDrawMode::Tiled)));
+        PARCEL_TRY_ASSIGN(
+            value.tile_mode,
+            ReadEnum<SpriteTileMode>(reader, static_cast<std::uint8_t>(SpriteTileMode::Adaptive)));
+        PARCEL_TRY_ASSIGN(
+            value.sort_point,
+            ReadEnum<SpriteSortPoint>(reader, static_cast<std::uint8_t>(SpriteSortPoint::Pivot)));
         if (version >= 2U) {
-            PARCEL_TRY_ASSIGN(value.mask_interaction,
-                              ReadEnum<SpriteMaskInteraction>(
-                                  reader, static_cast<std::uint8_t>(
-                                              SpriteMaskInteraction::VisibleOutside)));
+            PARCEL_TRY_ASSIGN(
+                value.mask_interaction,
+                ReadEnum<SpriteMaskInteraction>(
+                    reader, static_cast<std::uint8_t>(SpriteMaskInteraction::VisibleOutside)));
         }
+        if (version >= 3U) {
+            PARCEL_TRY_ASSIGN(value.lit, reader.ReadBool());
+            PARCEL_TRY_ASSIGN(value.normal_map_strength, reader.ReadF32());
+            if (!std::isfinite(value.normal_map_strength)) {
+                return MakeError(ErrorCode::Corrupt,
+                                 "sprite renderer normal map strength is invalid");
+            }
+        }
+    }
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<PlanarLightComponent>::Encode(const PlanarLightComponent& value) {
+    if (value.shape_path.size() > kMaxPlanarShapePoints) {
+        return MakeError(ErrorCode::InvalidArgument, "too many planar light shape points");
+    }
+    if (value.target_sorting_layers.size() > kMaxPlanarTargetSortingLayers) {
+        return MakeError(ErrorCode::InvalidArgument, "too many planar light target sorting layers");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(WriteEnum(writer, value.shape));
+    PARCEL_TRY(serialize::WriteVec4(writer, value.color));
+    PARCEL_TRY(writer.WriteF32(value.intensity));
+    PARCEL_TRY(writer.WriteF32(value.falloff_intensity));
+    PARCEL_TRY(writer.WriteF32(value.falloff_distance));
+    PARCEL_TRY(writer.WriteF32(value.point_inner_radius));
+    PARCEL_TRY(writer.WriteF32(value.point_outer_radius));
+    PARCEL_TRY(writer.WriteF32(value.point_inner_angle));
+    PARCEL_TRY(writer.WriteF32(value.point_outer_angle));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.shape_path.size())));
+    for (const Vec2 point : value.shape_path) {
+        PARCEL_TRY(serialize::WriteVec2(writer, point));
+    }
+    PARCEL_TRY(WriteGuid(writer, value.cookie));
+    PARCEL_TRY(writer.WriteI32(value.blend_style));
+    PARCEL_TRY(writer.WriteI32(value.light_order));
+    PARCEL_TRY(WriteEnum(writer, value.overlap_operation));
+    PARCEL_TRY(writer.WriteBool(value.use_normal_map));
+    PARCEL_TRY(writer.WriteF32(value.normal_map_distance));
+    PARCEL_TRY(writer.WriteBool(value.shadows_enabled));
+    PARCEL_TRY(writer.WriteF32(value.shadow_intensity));
+    PARCEL_TRY(writer.WriteF32(value.shadow_softness));
+    PARCEL_TRY(writer.WriteF32(value.shadow_softness_falloff));
+    PARCEL_TRY(writer.WriteBool(value.volumetric_enabled));
+    PARCEL_TRY(writer.WriteF32(value.volume_intensity));
+    PARCEL_TRY(writer.WriteBool(value.volumetric_shadows));
+    PARCEL_TRY(writer.WriteF32(value.shadow_volume_intensity));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.target_sorting_layers.size())));
+    for (const std::int32_t layer : value.target_sorting_layers) {
+        PARCEL_TRY(writer.WriteI32(layer));
+    }
+    PARCEL_TRY(writer.WriteU16(value.light_layer_mask));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<PlanarLightComponent>
+ComponentCodec<PlanarLightComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    PlanarLightComponent value;
+    PARCEL_TRY_ASSIGN(value.shape, ReadBoundedEnum<PlanarLightShape>(reader, 1, 4));
+    PARCEL_TRY_ASSIGN(value.color, serialize::ReadVec4(reader));
+    PARCEL_TRY_ASSIGN(value.intensity, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.falloff_intensity, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.falloff_distance, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.point_inner_radius, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.point_outer_radius, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.point_inner_angle, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.point_outer_angle, reader.ReadF32());
+    PARCEL_TRY_DECL(std::uint32_t, shape_count,
+                    ReadEntryCount(reader, 8, "planar light shape point"));
+    if (shape_count > kMaxPlanarShapePoints) {
+        return MakeError(ErrorCode::Corrupt, "planar light shape point count exceeds limit");
+    }
+    value.shape_path.reserve(shape_count);
+    for (std::uint32_t index = 0; index < shape_count; ++index) {
+        PARCEL_TRY_DECL(Vec2, point, serialize::ReadVec2(reader));
+        value.shape_path.push_back(point);
+    }
+    PARCEL_TRY_ASSIGN(value.cookie, ReadGuid(reader));
+    PARCEL_TRY_ASSIGN(value.blend_style, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.light_order, reader.ReadI32());
+    PARCEL_TRY_ASSIGN(value.overlap_operation, ReadEnum<PlanarLightOverlapOperation>(reader, 1));
+    PARCEL_TRY_ASSIGN(value.use_normal_map, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.normal_map_distance, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.shadows_enabled, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.shadow_intensity, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.shadow_softness, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.shadow_softness_falloff, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.volumetric_enabled, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.volume_intensity, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.volumetric_shadows, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.shadow_volume_intensity, reader.ReadF32());
+    PARCEL_TRY_DECL(std::uint32_t, target_count,
+                    ReadEntryCount(reader, 4, "planar light target sorting layer"));
+    if (target_count > kMaxPlanarTargetSortingLayers) {
+        return MakeError(ErrorCode::Corrupt,
+                         "planar light target sorting layer count exceeds limit");
+    }
+    value.target_sorting_layers.reserve(target_count);
+    for (std::uint32_t index = 0; index < target_count; ++index) {
+        PARCEL_TRY_DECL(std::int32_t, layer, reader.ReadI32());
+        value.target_sorting_layers.push_back(layer);
+    }
+    PARCEL_TRY_ASSIGN(value.light_layer_mask, reader.ReadU16());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<PlanarShadowCasterComponent>::Encode(const PlanarShadowCasterComponent& value) {
+    if (value.shape_path.size() > kMaxPlanarShapePoints) {
+        return MakeError(ErrorCode::InvalidArgument, "too many planar shadow caster shape points");
+    }
+    if (value.target_sorting_layers.size() > kMaxPlanarTargetSortingLayers) {
+        return MakeError(ErrorCode::InvalidArgument,
+                         "too many planar shadow caster target sorting layers");
+    }
+    BinaryWriter writer;
+    PARCEL_TRY(WriteGuid(writer, value.sprite));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.shape_path.size())));
+    for (const Vec2 point : value.shape_path) {
+        PARCEL_TRY(serialize::WriteVec2(writer, point));
+    }
+    PARCEL_TRY(writer.WriteF32(value.alpha_cutoff));
+    PARCEL_TRY(writer.WriteBool(value.casts_shadows));
+    PARCEL_TRY(writer.WriteBool(value.self_shadows));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.target_sorting_layers.size())));
+    for (const std::int32_t layer : value.target_sorting_layers) {
+        PARCEL_TRY(writer.WriteI32(layer));
+    }
+    PARCEL_TRY(writer.WriteU16(value.light_layer_mask));
+    PARCEL_TRY(writer.WriteBool(value.enabled));
+    return writer.Release();
+}
+
+Result<PlanarShadowCasterComponent>
+ComponentCodec<PlanarShadowCasterComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    PlanarShadowCasterComponent value;
+    PARCEL_TRY_ASSIGN(value.sprite, ReadGuid(reader));
+    PARCEL_TRY_DECL(std::uint32_t, shape_count,
+                    ReadEntryCount(reader, 8, "planar shadow caster shape point"));
+    if (shape_count > kMaxPlanarShapePoints) {
+        return MakeError(ErrorCode::Corrupt,
+                         "planar shadow caster shape point count exceeds limit");
+    }
+    value.shape_path.reserve(shape_count);
+    for (std::uint32_t index = 0; index < shape_count; ++index) {
+        PARCEL_TRY_DECL(Vec2, point, serialize::ReadVec2(reader));
+        value.shape_path.push_back(point);
+    }
+    PARCEL_TRY_ASSIGN(value.alpha_cutoff, reader.ReadF32());
+    PARCEL_TRY_ASSIGN(value.casts_shadows, reader.ReadBool());
+    PARCEL_TRY_ASSIGN(value.self_shadows, reader.ReadBool());
+    PARCEL_TRY_DECL(std::uint32_t, target_count,
+                    ReadEntryCount(reader, 4, "planar shadow caster target sorting layer"));
+    if (target_count > kMaxPlanarTargetSortingLayers) {
+        return MakeError(ErrorCode::Corrupt,
+                         "planar shadow caster target sorting layer count exceeds limit");
+    }
+    value.target_sorting_layers.reserve(target_count);
+    for (std::uint32_t index = 0; index < target_count; ++index) {
+        PARCEL_TRY_DECL(std::int32_t, layer, reader.ReadI32());
+        value.target_sorting_layers.push_back(layer);
+    }
+    PARCEL_TRY_ASSIGN(value.light_layer_mask, reader.ReadU16());
+    PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    PARCEL_TRY(Finish(reader));
+    return value;
+}
+
+Result<std::vector<std::byte>>
+ComponentCodec<PlanarLightSettingsComponent>::Encode(const PlanarLightSettingsComponent& value) {
+    BinaryWriter writer;
+    for (const PlanarLightStyle& style : value.styles) {
+        PARCEL_TRY(writer.WriteBool(style.enabled));
+        PARCEL_TRY(WriteEnum(writer, style.blend_mode));
+        PARCEL_TRY(WriteEnum(writer, style.mask_channel));
+    }
+    return writer.Release();
+}
+
+Result<PlanarLightSettingsComponent>
+ComponentCodec<PlanarLightSettingsComponent>::Decode(std::span<const std::byte> payload) {
+    BinaryReader reader(payload);
+    PlanarLightSettingsComponent value;
+    for (PlanarLightStyle& style : value.styles) {
+        PARCEL_TRY_ASSIGN(style.enabled, reader.ReadBool());
+        PARCEL_TRY_ASSIGN(style.blend_mode, ReadEnum<PlanarLightBlendMode>(reader, 2));
+        PARCEL_TRY_ASSIGN(style.mask_channel, ReadEnum<PlanarLightMaskChannel>(reader, 8));
     }
     PARCEL_TRY(Finish(reader));
     return value;
@@ -887,8 +1116,7 @@ ComponentCodec<ColliderComponent>::Decode(std::span<const std::byte> payload) {
     return value;
 }
 
-Result<std::vector<std::byte>>
-ComponentCodec<MeshCollisionSettingsComponent>::Encode(
+Result<std::vector<std::byte>> ComponentCodec<MeshCollisionSettingsComponent>::Encode(
     const MeshCollisionSettingsComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(writer.WriteBool(value.double_sided));
@@ -1003,8 +1231,7 @@ ComponentCodec<CharacterControllerComponent>::Decode(std::span<const std::byte> 
     return value;
 }
 
-Result<std::vector<std::byte>>
-ComponentCodec<JointComponent>::Encode(const JointComponent& value) {
+Result<std::vector<std::byte>> ComponentCodec<JointComponent>::Encode(const JointComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(writer.WriteU64(value.connected.value));
     PARCEL_TRY(WriteEnum(writer, value.kind));
@@ -1018,8 +1245,7 @@ ComponentCodec<JointComponent>::Encode(const JointComponent& value) {
     return writer.Release();
 }
 
-Result<JointComponent>
-ComponentCodec<JointComponent>::Decode(std::span<const std::byte> payload) {
+Result<JointComponent> ComponentCodec<JointComponent>::Decode(std::span<const std::byte> payload) {
     BinaryReader reader(payload);
     JointComponent value;
     PARCEL_TRY_ASSIGN(value.connected.value, reader.ReadU64());
@@ -1045,6 +1271,7 @@ ComponentCodec<RigidBody2DComponent>::Encode(const RigidBody2DComponent& value) 
     PARCEL_TRY(writer.WriteF32(value.angular_damping));
     PARCEL_TRY(writer.WriteBool(value.fixed_rotation));
     PARCEL_TRY(writer.WriteBool(value.enabled));
+    PARCEL_TRY(writer.WriteBool(value.continuous));
     return writer.Release();
 }
 
@@ -1059,6 +1286,9 @@ ComponentCodec<RigidBody2DComponent>::Decode(std::span<const std::byte> payload)
     PARCEL_TRY_ASSIGN(value.angular_damping, reader.ReadF32());
     PARCEL_TRY_ASSIGN(value.fixed_rotation, reader.ReadBool());
     PARCEL_TRY_ASSIGN(value.enabled, reader.ReadBool());
+    if (!reader.IsAtEnd()) {
+        PARCEL_TRY_ASSIGN(value.continuous, reader.ReadBool());
+    }
     PARCEL_TRY(Finish(reader));
     return value;
 }
@@ -1095,8 +1325,7 @@ ComponentCodec<Collider2DComponent>::Decode(std::span<const std::byte> payload) 
     PARCEL_TRY_ASSIGN(value.size, serialize::ReadVec2(reader));
     PARCEL_TRY_ASSIGN(value.radius, reader.ReadF32());
     PARCEL_TRY_ASSIGN(value.offset, serialize::ReadVec2(reader));
-    PARCEL_TRY_DECL(std::uint32_t, point_count,
-                    ReadEntryCount(reader, 8, "collider2d point"));
+    PARCEL_TRY_DECL(std::uint32_t, point_count, ReadEntryCount(reader, 8, "collider2d point"));
     if (point_count > kMaxCollider2DPoints) {
         return MakeError(ErrorCode::Corrupt, "collider2d point count exceeds limit");
     }
@@ -1259,8 +1488,7 @@ ComponentCodec<WheeledVehicleComponent>::Encode(const WheeledVehicleComponent& v
     if (value.engine_torque_curve.size() > kMaxComponentEntries) {
         return MakeError(ErrorCode::InvalidArgument, "too many vehicle torque points");
     }
-    PARCEL_TRY(writer.WriteU32(
-        static_cast<std::uint32_t>(value.engine_torque_curve.size())));
+    PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(value.engine_torque_curve.size())));
     for (const WheeledVehicleTorquePointComponent& point : value.engine_torque_curve) {
         PARCEL_TRY(writer.WriteF32(point.rpm));
         PARCEL_TRY(writer.WriteF32(point.torque_ratio));
@@ -1273,8 +1501,7 @@ ComponentCodec<WheeledVehicleComponent>::Decode(std::span<const std::byte> paylo
     BinaryReader reader(payload);
     WheeledVehicleComponent value;
     PARCEL_TRY_ASSIGN(value.chassis.value, reader.ReadU64());
-    PARCEL_TRY_DECL(std::uint32_t, wheel_count,
-                    ReadEntryCount(reader, 29, "vehicle wheel"));
+    PARCEL_TRY_DECL(std::uint32_t, wheel_count, ReadEntryCount(reader, 29, "vehicle wheel"));
     value.wheels.reserve(wheel_count);
     for (std::uint32_t i = 0; i < wheel_count; ++i) {
         WheeledVehicleWheelComponent wheel;
@@ -1350,8 +1577,7 @@ ComponentCodec<RagdollComponent>::Encode(const RagdollComponent& value) {
 Result<RagdollComponent>
 ComponentCodec<RagdollComponent>::Decode(std::span<const std::byte> payload) {
     BinaryReader reader(payload);
-    PARCEL_TRY_DECL(std::uint32_t, bone_count,
-                    ReadEntryCount(reader, 40, "ragdoll bone"));
+    PARCEL_TRY_DECL(std::uint32_t, bone_count, ReadEntryCount(reader, 40, "ragdoll bone"));
     RagdollComponent value;
     value.bones.reserve(bone_count);
     for (std::uint32_t index = 0; index < bone_count; ++index) {
@@ -1479,8 +1705,8 @@ ComponentCodec<ScriptComponent>::Decode(std::span<const std::byte> payload) {
     return value;
 }
 
-Result<std::vector<std::byte>> ComponentCodec<NavAgentComponent>::Encode(
-    const NavAgentComponent& value) {
+Result<std::vector<std::byte>>
+ComponentCodec<NavAgentComponent>::Encode(const NavAgentComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(writer.WriteU32(value.agent_type));
     PARCEL_TRY(writer.WriteF32(value.radius));
@@ -1495,8 +1721,8 @@ Result<std::vector<std::byte>> ComponentCodec<NavAgentComponent>::Encode(
     return writer.Release();
 }
 
-Result<NavAgentComponent> ComponentCodec<NavAgentComponent>::Decode(
-    std::span<const std::byte> payload) {
+Result<NavAgentComponent>
+ComponentCodec<NavAgentComponent>::Decode(std::span<const std::byte> payload) {
     BinaryReader reader(payload);
     NavAgentComponent value;
     PARCEL_TRY_ASSIGN(value.agent_type, reader.ReadU32());
@@ -1520,8 +1746,8 @@ Result<NavAgentComponent> ComponentCodec<NavAgentComponent>::Decode(
     return value;
 }
 
-Result<std::vector<std::byte>> ComponentCodec<NavMeshVolumeComponent>::Encode(
-    const NavMeshVolumeComponent& value) {
+Result<std::vector<std::byte>>
+ComponentCodec<NavMeshVolumeComponent>::Encode(const NavMeshVolumeComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(serialize::WriteVec3(writer, value.center));
     PARCEL_TRY(serialize::WriteVec3(writer, value.extents));
@@ -1534,8 +1760,8 @@ Result<std::vector<std::byte>> ComponentCodec<NavMeshVolumeComponent>::Encode(
     return writer.Release();
 }
 
-Result<NavMeshVolumeComponent> ComponentCodec<NavMeshVolumeComponent>::Decode(
-    std::span<const std::byte> payload) {
+Result<NavMeshVolumeComponent>
+ComponentCodec<NavMeshVolumeComponent>::Decode(std::span<const std::byte> payload) {
     BinaryReader reader(payload);
     NavMeshVolumeComponent value;
     PARCEL_TRY_ASSIGN(value.center, serialize::ReadVec3(reader));
@@ -1555,8 +1781,8 @@ Result<NavMeshVolumeComponent> ComponentCodec<NavMeshVolumeComponent>::Decode(
     return value;
 }
 
-Result<std::vector<std::byte>> ComponentCodec<BehaviorTreeComponent>::Encode(
-    const BehaviorTreeComponent& value) {
+Result<std::vector<std::byte>>
+ComponentCodec<BehaviorTreeComponent>::Encode(const BehaviorTreeComponent& value) {
     BinaryWriter writer;
     PARCEL_TRY(WriteGuid(writer, value.asset));
     PARCEL_TRY(writer.WriteF32(value.tick_interval));
@@ -1588,8 +1814,8 @@ Result<std::vector<std::byte>> ComponentCodec<BehaviorTreeComponent>::Encode(
     return writer.Release();
 }
 
-Result<BehaviorTreeComponent> ComponentCodec<BehaviorTreeComponent>::Decode(
-    std::span<const std::byte> payload) {
+Result<BehaviorTreeComponent>
+ComponentCodec<BehaviorTreeComponent>::Decode(std::span<const std::byte> payload) {
     BinaryReader reader(payload);
     BehaviorTreeComponent value;
     PARCEL_TRY_ASSIGN(value.asset, ReadGuid(reader));
@@ -1658,6 +1884,14 @@ ComponentRegistry StandardRegistry() {
          kStandardComponentSchemaVersion, CollectSpriteRenderer});
     add({kSpriteMaskComponentType, std::string(ComponentCodec<SpriteMaskComponent>::type_name),
          kStandardComponentSchemaVersion, CollectSpriteMask});
+    add({kPlanarLightComponentType, std::string(ComponentCodec<PlanarLightComponent>::type_name),
+         kStandardComponentSchemaVersion, CollectPlanarLight});
+    add({kPlanarShadowCasterComponentType,
+         std::string(ComponentCodec<PlanarShadowCasterComponent>::type_name),
+         kStandardComponentSchemaVersion, CollectPlanarShadowCaster});
+    add({kPlanarLightSettingsComponentType,
+         std::string(ComponentCodec<PlanarLightSettingsComponent>::type_name),
+         kStandardComponentSchemaVersion, CollectPlanarLightSettings});
     add({kAnimationPlayerComponentType,
          std::string(ComponentCodec<AnimationPlayerComponent>::type_name),
          kStandardComponentSchemaVersion, CollectAnimationPlayer});
@@ -1699,11 +1933,9 @@ ComponentRegistry StandardRegistry() {
          kStandardComponentSchemaVersion, nullptr});
     add({kJointComponentType, std::string(ComponentCodec<JointComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
-    add({kRigidBody2DComponentType,
-         std::string(ComponentCodec<RigidBody2DComponent>::type_name),
+    add({kRigidBody2DComponentType, std::string(ComponentCodec<RigidBody2DComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
-    add({kCollider2DComponentType,
-         std::string(ComponentCodec<Collider2DComponent>::type_name),
+    add({kCollider2DComponentType, std::string(ComponentCodec<Collider2DComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
     add({kJoint2DComponentType, std::string(ComponentCodec<Joint2DComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
@@ -1722,8 +1954,7 @@ ComponentRegistry StandardRegistry() {
     add({kNavMeshVolumeComponentType,
          std::string(ComponentCodec<NavMeshVolumeComponent>::type_name),
          kStandardComponentSchemaVersion, nullptr});
-    add({kBehaviorTreeComponentType,
-         std::string(ComponentCodec<BehaviorTreeComponent>::type_name),
+    add({kBehaviorTreeComponentType, std::string(ComponentCodec<BehaviorTreeComponent>::type_name),
          kStandardComponentSchemaVersion, CollectBehaviorTree});
     return registry;
 }

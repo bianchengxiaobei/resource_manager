@@ -304,7 +304,7 @@ TEST_CASE("asset meta serializes stable GUIDs and hashes") {
     meta.settings.type = assets::JsonType::Object;
     meta.settings_hash = import::HashSettings(meta.settings);
     meta.source_hash = core::Sha256("source");
-    meta.assets.push_back({import::MakeSubAssetGuid(meta.source_guid, "texture", "texture"),
+    meta.assets.push_back({import::MakeSubAssetGuid(meta.source_guid, "texture", "texture"), {},
                            "TextureAsset", "texture", "texture"});
     meta.dependencies.push_back(import::MakeSourceGuid("Assets/Other.png"));
 
@@ -448,6 +448,129 @@ TEST_CASE("import pipeline decodes PNG and TGA and skips unchanged sources") {
     CHECK(second.Value().imported == 0);
     CHECK(second.Value().skipped == 2);
     CHECK(second.Value().failed == 0);
+}
+
+TEST_CASE("explicit import merges ImportDB records") {
+    ImportFixture fixture;
+    const std::vector<std::uint8_t> red = SolidPixels(2, 2, {255, 0, 0, 255});
+    const std::vector<std::uint8_t> blue = SolidPixels(2, 2, {0, 0, 255, 255});
+    WritePng(fixture.source / "a.png", 2, 2, red);
+    WritePng(fixture.source / "b.png", 2, 2, blue);
+
+    auto importers = import::CreateStandardImporterRegistry();
+    REQUIRE(importers);
+    const auto options = fixture.Options();
+    auto first = import::RunImport(options, importers.Value());
+    REQUIRE(first);
+    CHECK(first.Value().imported == 2);
+    CHECK(first.Value().failed == 0);
+
+    auto before = import::LoadImportDB(ToUtf8(fixture.db));
+    REQUIRE(before);
+    const import::ImportDBRecord* a_before = before.Value().FindSource("assets/a.png");
+    const import::ImportDBRecord* b_before = before.Value().FindSource("assets/b.png");
+    REQUIRE(a_before != nullptr);
+    REQUIRE(b_before != nullptr);
+    REQUIRE(b_before->outputs.size() == 1);
+    const Hash256 a_hash_before = a_before->source_hash;
+    const Hash256 b_hash = b_before->source_hash;
+    const AssetGuid b_guid = b_before->outputs[0].guid;
+
+    WritePng(fixture.source / "a.png", 2, 2, blue);
+    std::vector<std::string> explicit_sources{ToUtf8(fixture.source / "a.png")};
+    auto second = import::RunImport(options, std::span<const std::string>(explicit_sources),
+                                    importers.Value());
+    REQUIRE(second);
+    CHECK(second.Value().imported == 1);
+    CHECK(second.Value().skipped == 0);
+    CHECK(second.Value().failed == 0);
+
+    auto after = import::LoadImportDB(ToUtf8(fixture.db));
+    REQUIRE(after);
+    REQUIRE(after.Value().records.size() == 2);
+    const import::ImportDBRecord* a_after = after.Value().FindSource("assets/a.png");
+    const import::ImportDBRecord* b_after = after.Value().FindSource("assets/b.png");
+    REQUIRE(a_after != nullptr);
+    REQUIRE(b_after != nullptr);
+    CHECK(a_after->source_hash != a_hash_before);
+    CHECK(b_after->source_hash == b_hash);
+    REQUIRE(b_after->outputs.size() == 1);
+    CHECK(b_after->outputs[0].guid == b_guid);
+    CHECK(std::filesystem::exists(fixture.output / (b_guid.ToHex() + ".prca")));
+}
+
+TEST_CASE("explicit import failure preserves ImportDB and previous outputs") {
+    ImportFixture fixture;
+    const std::vector<std::uint8_t> red = SolidPixels(2, 2, {255, 0, 0, 255});
+    const std::vector<std::uint8_t> blue = SolidPixels(2, 2, {0, 0, 255, 255});
+    WritePng(fixture.source / "a.png", 2, 2, red);
+    WritePng(fixture.source / "b.png", 2, 2, blue);
+
+    auto importers = import::CreateStandardImporterRegistry();
+    REQUIRE(importers);
+    const auto options = fixture.Options();
+    REQUIRE(import::RunImport(options, importers.Value()));
+
+    const std::vector<std::byte> db_before = ReadFile(fixture.db);
+    auto before = import::LoadImportDB(ToUtf8(fixture.db));
+    REQUIRE(before);
+    const import::ImportDBRecord* a_before = before.Value().FindSource("assets/a.png");
+    const import::ImportDBRecord* b_before = before.Value().FindSource("assets/b.png");
+    REQUIRE(a_before != nullptr);
+    REQUIRE(b_before != nullptr);
+    REQUIRE(a_before->outputs.size() == 1);
+    const Hash256 a_hash = a_before->source_hash;
+    const Hash256 b_hash = b_before->source_hash;
+    const AssetGuid a_guid = a_before->outputs[0].guid;
+
+    WriteTextFile(fixture.source / "a.png", "not a png");
+    std::vector<std::string> explicit_sources{ToUtf8(fixture.source / "a.png")};
+    auto result = import::RunImport(options, std::span<const std::string>(explicit_sources),
+                                    importers.Value());
+    REQUIRE(result);
+    CHECK(result.Value().imported == 0);
+    CHECK(result.Value().skipped == 0);
+    CHECK(result.Value().failed == 1);
+    CHECK(ReadFile(fixture.db) == db_before);
+
+    auto after = import::LoadImportDB(ToUtf8(fixture.db));
+    REQUIRE(after);
+    REQUIRE(after.Value().records.size() == 2);
+    const import::ImportDBRecord* a_after = after.Value().FindSource("assets/a.png");
+    const import::ImportDBRecord* b_after = after.Value().FindSource("assets/b.png");
+    REQUIRE(a_after != nullptr);
+    REQUIRE(b_after != nullptr);
+    CHECK(a_after->source_hash == a_hash);
+    REQUIRE(a_after->outputs.size() == 1);
+    CHECK(a_after->outputs[0].guid == a_guid);
+    CHECK(b_after->source_hash == b_hash);
+    CHECK(std::filesystem::exists(fixture.output / (a_guid.ToHex() + ".prca")));
+}
+
+TEST_CASE("full import drops records for deleted sources") {
+    ImportFixture fixture;
+    const std::vector<std::uint8_t> red = SolidPixels(2, 2, {255, 0, 0, 255});
+    const std::vector<std::uint8_t> blue = SolidPixels(2, 2, {0, 0, 255, 255});
+    WritePng(fixture.source / "a.png", 2, 2, red);
+    WritePng(fixture.source / "b.png", 2, 2, blue);
+
+    auto importers = import::CreateStandardImporterRegistry();
+    REQUIRE(importers);
+    const auto options = fixture.Options();
+    REQUIRE(import::RunImport(options, importers.Value()));
+    REQUIRE(std::filesystem::remove(fixture.source / "b.png"));
+
+    auto result = import::RunImport(options, importers.Value());
+    REQUIRE(result);
+    CHECK(result.Value().imported == 0);
+    CHECK(result.Value().skipped == 1);
+    CHECK(result.Value().failed == 0);
+
+    auto after = import::LoadImportDB(ToUtf8(fixture.db));
+    REQUIRE(after);
+    REQUIRE(after.Value().records.size() == 1);
+    CHECK(after.Value().FindSource("assets/a.png") != nullptr);
+    CHECK(after.Value().FindSource("assets/b.png") == nullptr);
 }
 
 TEST_CASE("texture importer converts BGRA8 and floating point formats") {

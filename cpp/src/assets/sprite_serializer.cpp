@@ -14,9 +14,9 @@ class SpriteAssetSerializer final : public ITypeSerializer {
   public:
     TypeId Type() const noexcept override { return kSpriteAssetType; }
     std::string_view TypeName() const noexcept override { return "SpriteAsset"; }
-    std::uint32_t Version() const noexcept override { return 5; }
+    std::uint32_t Version() const noexcept override { return 6; }
     bool SupportsVersion(const std::uint32_t version) const noexcept override {
-        return version >= 1 && version <= 5;
+        return version >= 1 && version <= 6;
     }
 
     Result<std::shared_ptr<AssetObject>> Create() const override {
@@ -97,6 +97,20 @@ class SpriteAssetSerializer final : public ITypeSerializer {
             if (vertex.count != 0U && std::abs(total - 1.0f) > 1.0e-4f) {
                 return MakeError(ErrorCode::InvalidArgument,
                                  "sprite skin influences are not normalized");
+            }
+        }
+        if (asset.physics_shapes.size() > kMaxSpritePhysicsShapes) {
+            return MakeError(ErrorCode::InvalidArgument, "sprite has too many physics shapes");
+        }
+        PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(asset.physics_shapes.size())));
+        for (const std::vector<Vec2>& shape : asset.physics_shapes) {
+            if (shape.size() > kMaxSpritePhysicsShapePoints) {
+                return MakeError(ErrorCode::InvalidArgument,
+                                 "sprite physics shape has too many points");
+            }
+            PARCEL_TRY(writer.WriteU32(static_cast<std::uint32_t>(shape.size())));
+            for (const Vec2& point : shape) {
+                PARCEL_TRY(serialize::WriteVec2(writer, point));
             }
         }
         return {};
@@ -211,6 +225,26 @@ class SpriteAssetSerializer final : public ITypeSerializer {
                                      "sprite skin influences are not normalized");
                 }
                 asset->skin.vertices.push_back(vertex);
+            }
+        }
+        if (reader.Remaining() != 0) {
+            PARCEL_TRY_DECL(
+                std::uint32_t, shapeCount,
+                ReadCount(reader, static_cast<std::uint32_t>(kMaxSpritePhysicsShapes), 4,
+                          "sprite physics shapes"));
+            asset->physics_shapes.reserve(shapeCount);
+            for (std::uint32_t shapeIndex = 0; shapeIndex < shapeCount; ++shapeIndex) {
+                PARCEL_TRY_DECL(
+                    std::uint32_t, physicsCount,
+                    ReadCount(reader, static_cast<std::uint32_t>(kMaxSpritePhysicsShapePoints), 8,
+                              "sprite physics shape"));
+                std::vector<Vec2> shape;
+                shape.reserve(physicsCount);
+                for (std::uint32_t pointIndex = 0; pointIndex < physicsCount; ++pointIndex) {
+                    PARCEL_TRY_DECL(Vec2, point, serialize::ReadVec2(reader));
+                    shape.push_back(point);
+                }
+                asset->physics_shapes.push_back(std::move(shape));
             }
         }
         PARCEL_TRY(Finish(reader, "sprite asset"));

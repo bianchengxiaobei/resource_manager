@@ -234,6 +234,7 @@ struct ResourcePackageImpl : public std::enable_shared_from_this<ResourcePackage
     PlayMode play_mode = PlayMode::Auto;
     std::string name;
     std::string version;
+    std::string simulate_root;
     std::string simulate_manifest_path;
     std::unordered_map<core::AssetGuid, std::string, core::Guid128Hash> simulate_assets;
     std::shared_ptr<FileSystemHost> host;

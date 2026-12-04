@@ -8,6 +8,7 @@ std::shared_ptr<const IAssetImporter> MakeTextureImporter();
 std::shared_ptr<const IAssetImporter> MakeShaderImporter();
 std::shared_ptr<const IAssetImporter> MakeTextImporter();
 std::shared_ptr<const IAssetImporter> MakeRawFileImporter();
+std::shared_ptr<const IAssetImporter> MakeMaterialImporter();
 std::shared_ptr<const IAssetImporter> MakeIesProfileImporter();
 std::shared_ptr<const IAssetImporter> MakeSpriteImporter();
 std::shared_ptr<const IAssetImporter> MakeSpriteSheetImporter();
@@ -20,6 +21,7 @@ core::Result<ImporterRegistry> CreateStandardImporterRegistry() {
     PARCEL_TRY(registry.Register(MakeShaderImporter()));
     PARCEL_TRY(registry.Register(MakeTextImporter()));
     PARCEL_TRY(registry.Register(MakeRawFileImporter()));
+    PARCEL_TRY(registry.Register(MakeMaterialImporter()));
     PARCEL_TRY(registry.Register(MakeIesProfileImporter()));
     PARCEL_TRY(registry.Register(MakeSpriteImporter()));
     PARCEL_TRY(registry.Register(MakeSpriteSheetImporter()));

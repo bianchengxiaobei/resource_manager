@@ -12,6 +12,8 @@
 namespace parcel::assets {
 
 inline constexpr std::size_t kMaxSpriteSecondaryTextures = 8;
+inline constexpr std::size_t kMaxSpritePhysicsShapes = 64;
+inline constexpr std::size_t kMaxSpritePhysicsShapePoints = 4096;
 inline constexpr std::size_t kMaxSpriteBones = 256;
 inline constexpr std::size_t kMaxSpriteSkinInfluences = 4;
 inline constexpr std::uint32_t kMaxSpriteSkinColumns = 16;
@@ -95,7 +97,11 @@ class SpriteAsset final : public AssetObject {
     // shape falls back to the full sprite rectangle when a planar collider is
     // baked; authored shapes should contain at least three points.
     std::vector<Vec2> outline;
+    // Primary contour retained for v1-v5 compatibility. When physics_shapes is
+    // non-empty, it is the authoritative set of disconnected contours and this
+    // field mirrors the first entry for older consumers.
     std::vector<Vec2> physics_shape;
+    std::vector<std::vector<Vec2>> physics_shapes;
     // Optional shader-bound textures shared by this sprite.
     std::vector<SpriteSecondaryTexture> secondary_textures;
     // Rest-pose skeleton and CPU skin lattice. Empty skin keeps the static

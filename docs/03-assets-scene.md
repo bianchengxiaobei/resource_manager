@@ -329,12 +329,15 @@ struct AnimationChannel {
 | RigidBodyComponent | motion type / mass / drag / angularDrag / gravity / constraints / interpolation |
 | ColliderComponent | shape（Box/Sphere/Capsule/Mesh/ConvexHull）/ size / offset / trigger / friction / restitution / layer / mask |
 | MeshCollisionSettingsComponent | double-sided / convex / walkable（SceneResolve 生成 MeshCollision 时携带） |
-| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows / target size / draw mode / tile mode / sort point / mask interaction (extension v2) |
+| SpriteRendererComponent | sprite GUID / color / flip / alpha clip/cutoff / sorting / renderer priority / light layer mask / shadows / target size / draw mode / tile mode / sort point / mask interaction / lit / normal map strength (extension v3) |
 | SpriteMaskComponent | mask sprite GUID / alpha cutoff / front range / back range / enabled (type 28) |
-| RigidBody2DComponent | motion type / mass / gravity scale / linear and angular damping / fixed rotation / enabled (type 29) |
+| RigidBody2DComponent | motion type / mass / gravity scale / linear and angular damping / fixed rotation / enabled / continuous (type 29) |
 | Collider2DComponent | shape（Box/Circle/Capsule/Polygon/Edge/Sprite）/ size / radius / offset / points / trigger / friction / restitution / layer / mask / one_way / enabled (type 30) |
 | Joint2DComponent | connected entity / kind（Distance/Revolute/Prismatic/Weld/Wheel）/ anchors / axis / length / limits / motor / spring / collideConnected / enabled (type 31) |
 | WheeledVehicle2DComponent | wheel entity references / anchors / axis / spring / limits / motor / drive / motor speed / enabled (type 32) |
+| PlanarLightComponent | shape / color / intensity / falloff / point radius and angle / shape path / cookie GUID / blend style / light order / overlap / normal map / shadow / volume / target sorting layers / light layer mask / enabled (type 33) |
+| PlanarShadowCasterComponent | sprite GUID / shape path / alpha cutoff / casts shadows / self shadows / target sorting layers / light layer mask / enabled (type 34) |
+| PlanarLightSettingsComponent | four blend styles containing enabled / blend mode / mask channel (type 35) |
 | CompoundColliderComponent | parts（Box/Sphere/Capsule/ConvexHull、局部 center/rotation/size、hull vertices）/ revision / trigger / friction / restitution / layer / mask |
 | CharacterControllerComponent | radius / height / mass / max strength / max slope angle / mask / gravity |
 | JointComponent | connected entity / kind / anchors / axis / distance and angle limits |
@@ -346,12 +349,16 @@ struct AnimationChannel {
 | MorphComponent | per-object morph target weights（数量与 mesh morph target 一致） |
 
 - `SpriteRendererComponent` 保持 schema_version 1；旧 payload 无扩展块时使用默认字段，
-  extension v1 无 mask interaction（默认 None），extension v2 在 payload 尾部追加
-  `mask_interaction`。`SpriteMaskComponent` 为 type 28。
+  extension v1 无 mask interaction（默认 None），extension v2 追加 `mask_interaction`，
+  extension v3 追加 `lit=true` 与 `normal_map_strength=1.0`。`SpriteMaskComponent` 为 type 28。
 - `RigidBody2DComponent`/`Collider2DComponent`/`Joint2DComponent` 为 type 29/30/31，
   均为 schema_version 1；`Collider2DComponent.points` 上限 256，编码拒绝超限；
-  `one_way` 为追加的可选 bool（旧 payload 缺省 false），
-  解码校验 payload 长度。旧场景不含这些 type 时行为不变。
+  `one_way` 和 `RigidBody2DComponent.continuous` 为追加的可选 bool（旧 payload
+  缺省 false），解码校验 payload 长度。旧场景不含这些 type 时行为不变。
+- `PlanarLightComponent`/`PlanarShadowCasterComponent`/`PlanarLightSettingsComponent`
+  为 type 33/34/35，schema_version 1；type 32 已被 `WheeledVehicle2DComponent` 占用。
+  shape path 上限 256，target sorting layers 上限 16，编码和解码均校验上限。
+  cookie/sprite GUID 进入组件引用收集。
 - `WheeledVehicleComponent` 保持 schema_version 1；新 payload 在旧字段后追加
   `VWH1` magic/version 与 tuning 字段。旧 payload 无扩展块时按默认值解码。
 - 组件 TypeId 稳定；自定义组件通过 `ITypeSerializer` 注册。
@@ -458,7 +465,7 @@ Hobi、hdrp-bgfx 或 EnTT。EnTT 只通过 `parcel/scene/scene_loader.hpp` 的
 | 12 | SceneAsset | PRCS scene payload 在 BlobTable |
 | 13 | IesProfileAsset | 角度/candela metadata |
 | 14 | AnimationClipAsset | channel/key metadata |
-| 15 | SpriteAsset | v4: runtime texture GUID + pixel rect/pivot/pixels-per-unit/border + normalized outline/physics_shape contours + secondary texture bindings + source_texture/source_rect/atlas_page atlas metadata; v1-v3 payloads decode with empty appended data |
+| 15 | SpriteAsset | v6: runtime texture GUID + pixel rect/pivot/pixels-per-unit/border + normalized outline/physics_shape contours + disconnected physics_shapes + secondary texture bindings + source_texture/source_rect/atlas_page atlas metadata + bones/skin; v1-v5 payloads decode with empty appended data where absent |
 
 
 - 资产 object metadata 采用版本化小端二进制，由 `ITypeSerializer` 写入；
@@ -538,6 +545,17 @@ ComponentChunk:
 | 22 | MeshCollisionSettingsComponent | 1 |
 | 23 | SpriteRendererComponent | 1 |
 | 24 | CompoundColliderComponent | 1 |
+| 25 | NavAgentComponent | 1 |
+| 26 | NavMeshVolumeComponent | 1 |
+| 27 | BehaviorTreeComponent | 1 |
+| 28 | SpriteMaskComponent | 1 |
+| 29 | RigidBody2DComponent | 1 |
+| 30 | Collider2DComponent | 1 |
+| 31 | Joint2DComponent | 1 |
+| 32 | WheeledVehicle2DComponent | 1 |
+| 33 | PlanarLightComponent | 1 |
+| 34 | PlanarShadowCasterComponent | 1 |
+| 35 | PlanarLightSettingsComponent | 1 |
 
 - `ComponentCodec<T>` 提供类型、名称、schema_version、`Encode`、`Decode`。
 - `ComponentRegistry` 接受自定义 `ComponentTypeInfo`，可附加
@@ -546,7 +564,8 @@ ComponentChunk:
   枚举范围、数量上限、payload 尾随字节。字段顺序变更必须提升 schema_version。
 - `SpriteRendererComponent` 保留 schema_version 1；新字段写在旧字段后，由
   `SPR2` magic/version 扩展块标记。无扩展块的旧 payload 按 `size={0,0}`、
-  Simple、Continuous、Center 默认值解码，旧场景保持可读。
+  Simple、Continuous、Center 默认值解码；v2 缺省 `lit=true`、
+  `normal_map_strength=1.0`，旧场景保持可读。
 
 ### 12.5 `.parcel.json`
 

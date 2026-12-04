@@ -38,6 +38,7 @@ set(PARCEL_TEST_SOURCES
     unit/test_import.cpp
     unit/test_log.cpp
     unit/test_manifest.cpp
+    unit/test_material.cpp
     unit/test_mesh_optimizer.cpp
     unit/test_operation.cpp
     unit/test_pack.cpp
@@ -53,6 +54,7 @@ set(PARCEL_TEST_SOURCES
     unit/test_sprite.cpp
     unit/test_thread_pool.cpp
     unit/test_time.cpp
+    unit/test_variant.cpp
 )
 
 set(PARCEL_TEST_LIBS
@@ -79,6 +81,38 @@ if(TARGET parcel_hbg)
         unit/test_water_surface.cpp)
     list(APPEND PARCEL_TEST_LIBS parcel_hbg)
 endif()
+
+add_executable(parcel_material_tests unit/test_material.cpp)
+target_link_libraries(parcel_material_tests
+    PRIVATE
+        parcel_import
+        parcel_assets
+        parcel_core
+        parcel_catch2
+)
+target_include_directories(parcel_material_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(parcel_material_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(parcel_material_tests PRIVATE /EHsc /GR)
+endif()
+parcel_set_warnings(parcel_material_tests)
+
+add_executable(parcel_variant_tests unit/test_variant.cpp)
+target_link_libraries(parcel_variant_tests
+    PRIVATE
+        parcel_import
+        parcel_pack
+        parcel_assets
+        parcel_core
+        parcel_catch2
+)
+target_include_directories(parcel_variant_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(parcel_variant_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(parcel_variant_tests PRIVATE /EHsc /GR)
+endif()
+parcel_set_warnings(parcel_variant_tests)
+add_test(NAME parcel_variant_tests COMMAND parcel_variant_tests)
 
 add_executable(parcel_tests ${PARCEL_TEST_SOURCES})
 add_dependencies(parcel_tests parcel_fake_shader_build)

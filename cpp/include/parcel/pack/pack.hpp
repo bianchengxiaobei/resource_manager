@@ -128,6 +128,8 @@ struct PackConfig {
 
 struct PackAssetReport {
     core::AssetGuid guid;
+    core::AssetGuid logical_guid;
+    std::string variant = "default";
     std::string path;
     std::string source_path;
     std::string type;

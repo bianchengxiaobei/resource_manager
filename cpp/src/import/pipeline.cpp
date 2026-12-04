@@ -290,6 +290,18 @@ core::Result<void> AddMetaAsset(SourceOutcome& outcome, MetaAsset asset) {
     return {};
 }
 
+void UpsertImportRecord(std::vector<ImportDBRecord>& records, ImportDBRecord record) {
+    const auto found =
+        std::find_if(records.begin(), records.end(), [&](const ImportDBRecord& existing) {
+            return existing.source_path == record.source_path;
+        });
+    if (found == records.end()) {
+        records.push_back(std::move(record));
+    } else {
+        *found = std::move(record);
+    }
+}
+
 core::Result<SourceOutcome> ProcessSource(const SourceTask& task, const ImportOptions& options,
                                           const ImportDB& db,
                                           const assets::TypeRegistry& asset_registry,
@@ -764,29 +776,41 @@ core::Result<ImportSummary> RunImport(const ImportOptions& options,
     }
 
     ImportSummary summary;
-    std::unordered_map<core::AssetGuid, core::Hash256, core::Guid128Hash> output_hashes;
-    for (const ImportDBRecord& record : db.Value().records) {
-        for (const ImportDBOutput& output : record.outputs) {
-            output_hashes[output.guid] = output.output_hash;
+    const bool explicit_run = !explicit_sources.empty();
+    std::vector<ImportDBRecord> next_records;
+    next_records.reserve(db.Value().records.size() + outcomes.size());
+    if (explicit_run) {
+        next_records = db.Value().records;
+    } else {
+        std::unordered_set<std::string> task_sources;
+        task_sources.reserve(tasks.size());
+        for (const SourceTask& task : tasks) {
+            task_sources.insert(task.relative);
+        }
+        for (const ImportDBRecord& record : db.Value().records) {
+            if (task_sources.contains(record.source_path)) {
+                next_records.push_back(record);
+            }
         }
     }
 
-    std::vector<ImportDBRecord> next_records;
-    next_records.reserve(outcomes.size());
     for (const SourceOutcome& outcome : outcomes) {
-        if (outcome.status == "skipped") {
-            ImportDBRecord record = outcome.record;
-            next_records.push_back(std::move(record));
-            summary.skipped++;
-        } else if (outcome.status == "imported") {
-            ImportDBRecord record = outcome.record;
-            next_records.push_back(std::move(record));
-            summary.imported++;
-            for (const StagedAsset& asset : outcome.staged) {
-                output_hashes[asset.guid] = asset.hash;
+        if (outcome.status == "skipped" || outcome.status == "imported") {
+            UpsertImportRecord(next_records, outcome.record);
+            if (outcome.status == "skipped") {
+                summary.skipped++;
+            } else {
+                summary.imported++;
             }
         } else {
             summary.failed++;
+        }
+    }
+
+    std::unordered_map<core::AssetGuid, core::Hash256, core::Guid128Hash> output_hashes;
+    for (const ImportDBRecord& record : next_records) {
+        for (const ImportDBOutput& output : record.outputs) {
+            output_hashes[output.guid] = output.output_hash;
         }
     }
     for (ImportDBRecord& record : next_records) {
@@ -859,11 +883,8 @@ core::Result<ImportSummary> RunImport(const ImportOptions& options,
             entry.assets.push_back(asset.guid.ToHex());
         }
         if (entry.status == "skipped") {
-            auto found = db.Value().FindSource(outcome.relative);
-            if (found != nullptr) {
-                for (const ImportDBOutput& output : found->outputs) {
-                    entry.assets.push_back(output.guid.ToHex());
-                }
+            for (const ImportDBOutput& output : outcome.record.outputs) {
+                entry.assets.push_back(output.guid.ToHex());
             }
         }
         summary.entries.push_back(std::move(entry));

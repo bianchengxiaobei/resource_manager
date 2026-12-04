@@ -73,6 +73,8 @@ options.simulate_manifest = "build/windows/game/1.0.0/manifest.bytes";
   `LoadBundleFile`、`EnsureBundle`、Downloader、缓存查询/校验/清理、Unpacker/Importer
   返回 `Unsupported`。
 - 重新加载 Manifest 使用 `simulate_manifest`，但不会重新扫描资产目录。
+  新增/删除 loose GUID 文件后调用 `ResourcePackage::RescanSimulateAssets()` 重建 GUID 索引，
+  再调用 `ReloadManifest()`；两者组合后新 GUID 可加载，已有 Handle 不受影响。
 
 ## 3. Operation Scheduler
 

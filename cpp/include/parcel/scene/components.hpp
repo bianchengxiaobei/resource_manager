@@ -3,6 +3,7 @@
 #include "parcel/core/guid.hpp"
 #include "parcel/math.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -45,12 +46,18 @@ inline constexpr ComponentTypeId kRigidBody2DComponentType = 29;
 inline constexpr ComponentTypeId kCollider2DComponentType = 30;
 inline constexpr ComponentTypeId kJoint2DComponentType = 31;
 inline constexpr ComponentTypeId kWheeledVehicle2DComponentType = 32;
+inline constexpr ComponentTypeId kPlanarLightComponentType = 33;
+inline constexpr ComponentTypeId kPlanarShadowCasterComponentType = 34;
+inline constexpr ComponentTypeId kPlanarLightSettingsComponentType = 35;
 
 inline constexpr std::uint32_t kStandardComponentSchemaVersion = 1;
 inline constexpr std::uint32_t kMaxCollider2DPoints = 256;
 inline constexpr std::uint32_t kMaxMorphWeights = 256;
 inline constexpr std::uint32_t kMaxCompoundColliderParts = 64;
 inline constexpr std::uint32_t kMaxCompoundPartVertices = 256;
+inline constexpr std::uint32_t kMaxPlanarShapePoints = 256;
+inline constexpr std::uint32_t kMaxPlanarTargetSortingLayers = 16;
+inline constexpr std::uint32_t kMaxPlanarLightStyles = 4;
 
 struct SceneEntityId {
     EntityId value = 0;
@@ -184,6 +191,8 @@ struct SpriteRendererComponent {
     SpriteTileMode tile_mode = SpriteTileMode::Continuous;
     SpriteSortPoint sort_point = SpriteSortPoint::Center;
     SpriteMaskInteraction mask_interaction = SpriteMaskInteraction::None;
+    bool lit = true;
+    float normal_map_strength = 1.0f;
 
     friend bool operator==(const SpriteRendererComponent&,
                            const SpriteRendererComponent&) = default;
@@ -197,6 +206,87 @@ struct SpriteMaskComponent {
     bool enabled = true;
 
     friend bool operator==(const SpriteMaskComponent&, const SpriteMaskComponent&) = default;
+};
+
+enum class PlanarLightShape : std::uint8_t { Freeform = 1, Sprite = 2, Point = 3, Global = 4 };
+enum class PlanarLightBlendMode : std::uint8_t { Additive, Multiply, Subtractive };
+enum class PlanarLightMaskChannel : std::uint8_t {
+    None,
+    R,
+    G,
+    B,
+    A,
+    OneMinusR,
+    OneMinusG,
+    OneMinusB,
+    OneMinusA,
+};
+enum class PlanarLightOverlapOperation : std::uint8_t { Additive, AlphaBlend };
+
+struct PlanarLightStyle {
+    bool enabled = true;
+    PlanarLightBlendMode blend_mode = PlanarLightBlendMode::Additive;
+    PlanarLightMaskChannel mask_channel = PlanarLightMaskChannel::None;
+
+    friend bool operator==(const PlanarLightStyle&, const PlanarLightStyle&) = default;
+};
+
+struct PlanarLightComponent {
+    PlanarLightShape shape = PlanarLightShape::Point;
+    Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+    float intensity = 1.0f;
+    float falloff_intensity = 0.5f;
+    float falloff_distance = 0.5f;
+    float point_inner_radius = 0.0f;
+    float point_outer_radius = 1.0f;
+    float point_inner_angle = 0.0f;
+    float point_outer_angle = 360.0f;
+    std::vector<Vec2> shape_path;
+    AssetGuid cookie;
+    std::int32_t blend_style = 0;
+    std::int32_t light_order = 0;
+    PlanarLightOverlapOperation overlap_operation = PlanarLightOverlapOperation::Additive;
+    bool use_normal_map = false;
+    float normal_map_distance = 3.0f;
+    bool shadows_enabled = true;
+    float shadow_intensity = 0.75f;
+    float shadow_softness = 0.3f;
+    float shadow_softness_falloff = 0.5f;
+    bool volumetric_enabled = false;
+    float volume_intensity = 1.0f;
+    bool volumetric_shadows = false;
+    float shadow_volume_intensity = 0.75f;
+    std::vector<std::int32_t> target_sorting_layers;
+    std::uint16_t light_layer_mask = 0xffffU;
+    bool enabled = true;
+
+    friend bool operator==(const PlanarLightComponent&, const PlanarLightComponent&) = default;
+};
+
+struct PlanarShadowCasterComponent {
+    AssetGuid sprite;
+    std::vector<Vec2> shape_path;
+    float alpha_cutoff = 0.1f;
+    bool casts_shadows = true;
+    bool self_shadows = false;
+    std::vector<std::int32_t> target_sorting_layers;
+    std::uint16_t light_layer_mask = 0xffffU;
+    bool enabled = true;
+
+    friend bool operator==(const PlanarShadowCasterComponent&,
+                           const PlanarShadowCasterComponent&) = default;
+};
+
+struct PlanarLightSettingsComponent {
+    std::array<PlanarLightStyle, kMaxPlanarLightStyles> styles{{
+        PlanarLightStyle{true, PlanarLightBlendMode::Additive, PlanarLightMaskChannel::None},
+        PlanarLightStyle{true, PlanarLightBlendMode::Multiply, PlanarLightMaskChannel::None},
+        PlanarLightStyle{true, PlanarLightBlendMode::Subtractive, PlanarLightMaskChannel::None},
+        PlanarLightStyle{true, PlanarLightBlendMode::Additive, PlanarLightMaskChannel::None},
+    }};
+
+    friend bool operator==(const PlanarLightSettingsComponent&,
+                           const PlanarLightSettingsComponent&) = default;
 };
 
 struct AnimationPlayerComponent {
@@ -440,9 +530,10 @@ struct RigidBody2DComponent {
     float angular_damping = 0.05f;
     bool fixed_rotation = false;
     bool enabled = true;
+    // Reserved trailing flag for continuous collision (Box2D bullet).
+    bool continuous = false;
 
-    friend bool operator==(const RigidBody2DComponent&,
-                           const RigidBody2DComponent&) = default;
+    friend bool operator==(const RigidBody2DComponent&, const RigidBody2DComponent&) = default;
 };
 
 enum class Collider2DShape : std::uint8_t { Box, Circle, Capsule, Polygon, Edge, Sprite };
@@ -589,8 +680,7 @@ struct RagdollBoneComponent {
     float half_height = 0.2f;
     float mass = 5.0f;
 
-    friend bool operator==(const RagdollBoneComponent&,
-                           const RagdollBoneComponent&) = default;
+    friend bool operator==(const RagdollBoneComponent&, const RagdollBoneComponent&) = default;
 };
 
 struct RagdollComponent {
@@ -643,8 +733,7 @@ struct NavMeshVolumeComponent {
     NavMeshVolumeSource source = NavMeshVolumeSource::Both;
     bool enabled = true;
 
-    friend bool operator==(const NavMeshVolumeComponent&,
-                           const NavMeshVolumeComponent&) = default;
+    friend bool operator==(const NavMeshVolumeComponent&, const NavMeshVolumeComponent&) = default;
 };
 
 enum class BlackboardValueType : std::uint8_t { Bool = 0, Int, Float, String, Vec3 };

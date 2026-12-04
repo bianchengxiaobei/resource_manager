@@ -109,6 +109,109 @@ core::Result<void> WriteFile(std::string_view path, std::string_view text) {
     return platform.Rename(temporary, normalized, true);
 }
 
+core::Result<void> ParseMetaAssets(const assets::JsonValue& root, std::string_view context,
+                                   std::vector<MetaAsset>& assets) {
+    const assets::JsonValue* entries = root.Find("assets");
+    if (entries == nullptr) {
+        return {};
+    }
+    if (!entries->IsArray()) {
+        return Fail(context, "expected an array");
+    }
+    for (std::size_t i = 0; i < entries->array_value.size(); ++i) {
+        const assets::JsonValue& entry = entries->array_value[i];
+        const std::string prefix = std::string(context) + "[" + std::to_string(i) + "]";
+        if (!entry.IsObject()) {
+            return Fail(prefix, "expected an object");
+        }
+        MetaAsset asset;
+        const assets::JsonValue* guid = entry.Find("guid");
+        if (guid == nullptr) {
+            return Fail(prefix + ".guid", "missing required field");
+        }
+        PARCEL_TRY_ASSIGN(asset.guid, ReadGuid(*guid, prefix + ".guid"));
+        if (const assets::JsonValue* logical = entry.Find("logicalGuid"); logical != nullptr) {
+            PARCEL_TRY_ASSIGN(asset.logical_guid, ReadGuid(*logical, prefix + ".logicalGuid"));
+        }
+        if (const assets::JsonValue* type = entry.Find("type"); type != nullptr) {
+            PARCEL_TRY_ASSIGN(asset.type, ReadString(*type, prefix + ".type"));
+        }
+        if (const assets::JsonValue* role = entry.Find("role"); role != nullptr) {
+            PARCEL_TRY_ASSIGN(asset.role, ReadString(*role, prefix + ".role"));
+        }
+        if (const assets::JsonValue* local_id = entry.Find("localId"); local_id != nullptr) {
+            PARCEL_TRY_ASSIGN(asset.local_id, ReadString(*local_id, prefix + ".localId"));
+        }
+        const auto duplicate =
+            std::find_if(assets.begin(), assets.end(),
+                         [&](const MetaAsset& existing) { return existing.guid == asset.guid; });
+        if (duplicate != assets.end()) {
+            return Fail(prefix + ".guid", "duplicate asset GUID");
+        }
+        assets.push_back(std::move(asset));
+    }
+    return {};
+}
+
+core::Result<void> ParseMetaDependencies(const assets::JsonValue& root, std::string_view context,
+                                         std::vector<core::AssetGuid>& dependencies) {
+    const assets::JsonValue* entries = root.Find("dependencies");
+    if (entries == nullptr) {
+        return {};
+    }
+    if (!entries->IsArray()) {
+        return Fail(context, "expected an array");
+    }
+    for (std::size_t i = 0; i < entries->array_value.size(); ++i) {
+        PARCEL_TRY_DECL(core::AssetGuid, guid,
+                        ReadGuid(entries->array_value[i],
+                                 std::string(context) + "[" + std::to_string(i) + "]"));
+        if (std::find(dependencies.begin(), dependencies.end(), guid) == dependencies.end()) {
+            dependencies.push_back(guid);
+        }
+    }
+    return {};
+}
+
+void AddMetaAssets(assets::JsonValue& parent, const std::vector<MetaAsset>& assets) {
+    assets::JsonValue entries;
+    entries.type = assets::JsonType::Array;
+    entries.array_value.reserve(assets.size());
+    for (const MetaAsset& asset : assets) {
+        assets::JsonValue entry;
+        entry.type = assets::JsonType::Object;
+        AddString(entry, "guid", asset.guid.ToHex());
+        if (!asset.logical_guid.IsZero()) {
+            AddString(entry, "logicalGuid", asset.logical_guid.ToHex());
+        }
+        if (!asset.type.empty()) {
+            AddString(entry, "type", asset.type);
+        }
+        if (!asset.role.empty()) {
+            AddString(entry, "role", asset.role);
+        }
+        if (!asset.local_id.empty()) {
+            AddString(entry, "localId", asset.local_id);
+        }
+        entries.array_value.push_back(std::move(entry));
+    }
+    parent.object_value.emplace_back("assets", std::move(entries));
+}
+
+void AddMetaDependencies(assets::JsonValue& parent,
+                         const std::vector<core::AssetGuid>& dependencies) {
+    assets::JsonValue entries;
+    entries.type = assets::JsonType::Array;
+    entries.array_value.reserve(dependencies.size());
+    for (const core::AssetGuid& dependency : dependencies) {
+        assets::JsonValue value;
+        value.type = assets::JsonType::String;
+        value.string_value = dependency.ToHex();
+        entries.array_value.push_back(std::move(value));
+    }
+    parent.object_value.emplace_back("dependencies", std::move(entries));
+}
+
 } // namespace
 
 const assets::JsonValue* FindSetting(const assets::JsonValue& settings,
@@ -225,7 +328,7 @@ core::Result<AssetMeta> ParseAssetMeta(std::string_view text) {
     }
     AssetMeta meta;
     PARCEL_TRY_ASSIGN(meta.version, ReadU32(*version, "version"));
-    if (meta.version != kAssetMetaVersion) {
+    if (meta.version != kAssetMetaVersion && meta.version != kAssetMetaVersionV2) {
         return MakeError(ErrorCode::Unsupported, "unsupported .parcelmeta version");
     }
 
@@ -263,54 +366,57 @@ core::Result<AssetMeta> ParseAssetMeta(std::string_view text) {
         meta.settings.type = assets::JsonType::Object;
     }
 
-    if (const assets::JsonValue* entries = root.Find("assets"); entries != nullptr) {
-        if (!entries->IsArray()) {
-            return Fail("assets", "expected an array");
-        }
-        for (std::size_t i = 0; i < entries->array_value.size(); ++i) {
-            const assets::JsonValue& entry = entries->array_value[i];
-            const std::string context = "assets[" + std::to_string(i) + "]";
-            if (!entry.IsObject()) {
-                return Fail(context, "expected an object");
-            }
-            MetaAsset asset;
-            const assets::JsonValue* guid = entry.Find("guid");
-            if (guid == nullptr) {
-                return Fail(context + ".guid", "missing required field");
-            }
-            PARCEL_TRY_ASSIGN(asset.guid, ReadGuid(*guid, context + ".guid"));
-            if (const assets::JsonValue* type = entry.Find("type"); type != nullptr) {
-                PARCEL_TRY_ASSIGN(asset.type, ReadString(*type, context + ".type"));
-            }
-            if (const assets::JsonValue* role = entry.Find("role"); role != nullptr) {
-                PARCEL_TRY_ASSIGN(asset.role, ReadString(*role, context + ".role"));
-            }
-            if (const assets::JsonValue* local_id = entry.Find("localId"); local_id != nullptr) {
-                PARCEL_TRY_ASSIGN(asset.local_id, ReadString(*local_id, context + ".localId"));
-            }
-            const auto duplicate = std::find_if(
-                meta.assets.begin(), meta.assets.end(),
-                [&](const MetaAsset& existing) { return existing.guid == asset.guid; });
-            if (duplicate != meta.assets.end()) {
-                return Fail(context + ".guid", "duplicate asset GUID");
-            }
-            meta.assets.push_back(std::move(asset));
-        }
-    }
+    PARCEL_TRY(ParseMetaAssets(root, "assets", meta.assets));
+    PARCEL_TRY(ParseMetaDependencies(root, "dependencies", meta.dependencies));
 
-    if (const assets::JsonValue* dependencies = root.Find("dependencies");
-        dependencies != nullptr) {
-        if (!dependencies->IsArray()) {
-            return Fail("dependencies", "expected an array");
+    if (meta.version >= kAssetMetaVersionV2) {
+        if (const assets::JsonValue* default_variant = root.Find("defaultVariant");
+            default_variant != nullptr) {
+            PARCEL_TRY_ASSIGN(meta.default_variant, ReadString(*default_variant, "defaultVariant"));
         }
-        for (std::size_t i = 0; i < dependencies->array_value.size(); ++i) {
-            PARCEL_TRY_DECL(
-                core::AssetGuid, guid,
-                ReadGuid(dependencies->array_value[i], "dependencies[" + std::to_string(i) + "]"));
-            const auto duplicate =
-                std::find(meta.dependencies.begin(), meta.dependencies.end(), guid);
-            if (duplicate == meta.dependencies.end()) {
-                meta.dependencies.push_back(guid);
+        if (const assets::JsonValue* variants = root.Find("variants"); variants != nullptr) {
+            if (!variants->IsArray()) {
+                return Fail("variants", "expected an array");
+            }
+            for (std::size_t i = 0; i < variants->array_value.size(); ++i) {
+                const assets::JsonValue& entry = variants->array_value[i];
+                const std::string context = "variants[" + std::to_string(i) + "]";
+                if (!entry.IsObject()) {
+                    return Fail(context, "expected an object");
+                }
+                if (const assets::JsonValue* name = entry.Find("name"); name == nullptr) {
+                    return Fail(context + ".name", "missing required field");
+                } else {
+                    MetaVariant variant;
+                    PARCEL_TRY_ASSIGN(variant.name, ReadString(*name, context + ".name"));
+                    if (variant.name == meta.default_variant) {
+                        return Fail(context + ".name", "must not equal defaultVariant");
+                    }
+                    const auto duplicate = std::find_if(
+                        meta.variants.begin(), meta.variants.end(),
+                        [&](const MetaVariant& existing) { return existing.name == variant.name; });
+                    if (duplicate != meta.variants.end()) {
+                        return Fail(context + ".name", "duplicate variant name");
+                    }
+                    if (const assets::JsonValue* settings = entry.Find("settings");
+                        settings != nullptr) {
+                        if (!settings->IsObject()) {
+                            return Fail(context + ".settings", "expected an object");
+                        }
+                        variant.settings = *settings;
+                    } else {
+                        variant.settings.type = assets::JsonType::Object;
+                    }
+                    if (const assets::JsonValue* settings_hash = entry.Find("settingsHash");
+                        settings_hash != nullptr) {
+                        PARCEL_TRY_ASSIGN(variant.settings_hash,
+                                          ReadHash(*settings_hash, context + ".settingsHash"));
+                    }
+                    PARCEL_TRY(ParseMetaAssets(entry, context + ".assets", variant.assets));
+                    PARCEL_TRY(ParseMetaDependencies(entry, context + ".dependencies",
+                                                     variant.dependencies));
+                    meta.variants.push_back(std::move(variant));
+                }
             }
         }
     }
@@ -318,9 +424,12 @@ core::Result<AssetMeta> ParseAssetMeta(std::string_view text) {
 }
 
 std::string SerializeAssetMeta(const AssetMeta& meta, bool pretty) {
+    const std::uint32_t version = meta.version < kAssetMetaVersionV2 && !meta.variants.empty()
+                                      ? kAssetMetaVersionV2
+                                      : meta.version;
     assets::JsonValue root;
     root.type = assets::JsonType::Object;
-    AddNumber(root, "version", static_cast<double>(meta.version));
+    AddNumber(root, "version", static_cast<double>(version));
     AddString(root, "sourceGuid", meta.source_guid.ToHex());
     AddString(root, "importer", meta.importer);
     AddNumber(root, "importerVersion", static_cast<double>(meta.importer_version));
@@ -331,37 +440,33 @@ std::string SerializeAssetMeta(const AssetMeta& meta, bool pretty) {
         settings.type = assets::JsonType::Object;
     }
     root.object_value.emplace_back("settings", std::move(settings));
-
-    assets::JsonValue entries;
-    entries.type = assets::JsonType::Array;
-    entries.array_value.reserve(meta.assets.size());
-    for (const MetaAsset& asset : meta.assets) {
-        assets::JsonValue entry;
-        entry.type = assets::JsonType::Object;
-        AddString(entry, "guid", asset.guid.ToHex());
-        if (!asset.type.empty()) {
-            AddString(entry, "type", asset.type);
-        }
-        if (!asset.role.empty()) {
-            AddString(entry, "role", asset.role);
-        }
-        if (!asset.local_id.empty()) {
-            AddString(entry, "localId", asset.local_id);
-        }
-        entries.array_value.push_back(std::move(entry));
+    if (version >= kAssetMetaVersionV2) {
+        AddString(root, "defaultVariant", meta.default_variant);
     }
-    root.object_value.emplace_back("assets", std::move(entries));
 
-    assets::JsonValue dependencies;
-    dependencies.type = assets::JsonType::Array;
-    dependencies.array_value.reserve(meta.dependencies.size());
-    for (const core::AssetGuid& dependency : meta.dependencies) {
-        assets::JsonValue value;
-        value.type = assets::JsonType::String;
-        value.string_value = dependency.ToHex();
-        dependencies.array_value.push_back(std::move(value));
+    AddMetaAssets(root, meta.assets);
+    AddMetaDependencies(root, meta.dependencies);
+
+    if (version >= kAssetMetaVersionV2) {
+        assets::JsonValue variants;
+        variants.type = assets::JsonType::Array;
+        variants.array_value.reserve(meta.variants.size());
+        for (const MetaVariant& variant : meta.variants) {
+            assets::JsonValue entry;
+            entry.type = assets::JsonType::Object;
+            AddString(entry, "name", variant.name);
+            assets::JsonValue variant_settings = variant.settings;
+            if (!variant_settings.IsObject()) {
+                variant_settings.type = assets::JsonType::Object;
+            }
+            entry.object_value.emplace_back("settings", std::move(variant_settings));
+            entry.object_value.emplace_back("settingsHash", HashJson(variant.settings_hash));
+            AddMetaAssets(entry, variant.assets);
+            AddMetaDependencies(entry, variant.dependencies);
+            variants.array_value.push_back(std::move(entry));
+        }
+        root.object_value.emplace_back("variants", std::move(variants));
     }
-    root.object_value.emplace_back("dependencies", std::move(dependencies));
     return assets::SerializeJson(root, pretty);
 }
 

@@ -4,12 +4,16 @@
 #include "parcel/assets/json.hpp"
 #include "parcel/assets/material_asset.hpp"
 #include "parcel/assets/raw_file_asset.hpp"
+#include "parcel/assets/scene_asset.hpp"
 #include "parcel/assets/serializers.hpp"
 #include "parcel/assets/shader_library_asset.hpp"
+#include "parcel/assets/sprite_asset.hpp"
 #include "parcel/assets/texture_asset.hpp"
 #include "parcel/core/guid.hpp"
 #include "parcel/core/hash.hpp"
 #include "parcel/pack/pack.hpp"
+#include "parcel/scene/component_codec.hpp"
+#include "parcel/scene/scene_data.hpp"
 #include "parcel/serialize/builtin_catalog.hpp"
 #include "parcel/serialize/bundle.hpp"
 #include "parcel/serialize/manifest.hpp"
@@ -22,9 +26,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 using namespace parcel;
@@ -993,6 +999,91 @@ TEST_CASE("pack auto-collects unselected shader assets") {
     REQUIRE(found->type == "ShaderLibraryAsset");
     REQUIRE(found->bundle == "shaders");
     REQUIRE(result.Value().report.shader_variants == 1);
+}
+
+TEST_CASE("pack includes planar cookie shadow caster and normal dependencies") {
+    PackFixture fixture;
+
+    assets::TextureAsset normal_texture;
+    normal_texture.format = assets::TextureFormat::RGBA8;
+    normal_texture.sRGB = false;
+    normal_texture.mip_count = 1;
+    assets::TextureMip normal_mip;
+    normal_mip.width = 2;
+    normal_mip.height = 2;
+    normal_mip.row_pitch = 8;
+    normal_mip.data.assign(16, std::byte{0x80});
+    normal_texture.mips.push_back(std::move(normal_mip));
+    const AssetGuid normal_guid =
+        WriteAsset(fixture.cooked, "textures", "planar-normal", normal_texture, fixture.registry);
+
+    assets::SpriteAsset cookie;
+    cookie.name = "planar-cookie";
+    cookie.texture = fixture.texture_guid;
+    cookie.secondary_textures.push_back({"_NormalMap", normal_guid});
+    const AssetGuid cookie_guid =
+        WriteAsset(fixture.cooked, "textures", "planar-cookie", cookie, fixture.registry);
+
+    assets::SpriteAsset caster;
+    caster.name = "planar-caster";
+    caster.texture = fixture.texture_guid;
+    const AssetGuid caster_guid =
+        WriteAsset(fixture.cooked, "textures", "planar-caster", caster, fixture.registry);
+
+    assets::SceneAsset scene_asset;
+    scene_asset.name = "planar";
+    parcel::scene::SceneEntityRecord entity;
+    entity.id = {1};
+    entity.name = "Planar";
+    scene_asset.scene.entities.push_back(entity);
+    auto add_component = [&scene_asset](const auto& component) {
+        using T = std::decay_t<decltype(component)>;
+        auto payload = parcel::scene::ComponentCodec<T>::Encode(component);
+        REQUIRE(payload);
+        auto* chunk = scene_asset.scene.FindComponent(parcel::scene::ComponentCodec<T>::type_id);
+        if (chunk == nullptr) {
+            parcel::scene::ComponentChunk created;
+            created.type = parcel::scene::ComponentCodec<T>::type_id;
+            created.schema_version = parcel::scene::ComponentCodec<T>::schema_version;
+            scene_asset.scene.components.push_back(std::move(created));
+            chunk = &scene_asset.scene.components.back();
+        }
+        chunk->owners.push_back({1});
+        chunk->payloads.push_back(payload.Value());
+    };
+    parcel::scene::PlanarLightComponent light;
+    light.cookie = cookie_guid;
+    add_component(light);
+    parcel::scene::PlanarShadowCasterComponent shadow;
+    shadow.sprite = caster_guid;
+    add_component(shadow);
+    const AssetGuid scene_guid =
+        WriteAsset(fixture.cooked, "a", "planar-scene", scene_asset, fixture.registry);
+
+    auto packed = parcel::pack::RunPack(fixture.Config());
+    REQUIRE(packed);
+    REQUIRE(packed.Value().report.errors.empty());
+
+    std::set<AssetGuid> bundled;
+    const std::filesystem::path bundle_root =
+        std::filesystem::path(packed.Value().output_directory) / "bundles";
+    for (const auto& entry : std::filesystem::directory_iterator(bundle_root)) {
+        if (!entry.is_regular_file()) {
+            continue;
+        }
+        const std::vector<std::byte> bytes = ReadFile(entry.path());
+        auto bundle = serialize::BundleReader::Open(bytes, true);
+        REQUIRE(bundle);
+        for (const serialize::BundlePayloadDesc& payload : bundle.Value().Toc().payloads) {
+            bundled.insert(payload.main_asset_guid);
+        }
+    }
+
+    CHECK(bundled.count(scene_guid) == 1);
+    CHECK(bundled.count(cookie_guid) == 1);
+    CHECK(bundled.count(caster_guid) == 1);
+    CHECK(bundled.count(normal_guid) == 1);
+    CHECK(bundled.count(fixture.texture_guid) == 1);
 }
 
 TEST_CASE("pack rejects missing dependencies") {

@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://parcel.local/schemas/parcel.material.schema.json",
+  "title": "Parcel Material Source",
+  "description": "Schema for a .hbnmaterial source. The importer flattens parent/variant overrides into one MaterialAsset.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"type": "integer", "enum": [1], "default": 1},
+    "name": {"type": "string"},
+    "parent": {"type": "string", "minLength": 1},
+    "type": {"type": "string", "enum": ["lit", "unlit"], "default": "lit"},
+    "alphaMode": {"type": "string", "enum": ["opaque", "mask", "blend"], "default": "opaque"},
+    "doubleSided": {"type": "boolean", "default": false},
+    "renderQueue": {"type": "integer", "default": 2000},
+    "baseColor": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+    "metallic": {"type": "number", "minimum": 0, "maximum": 1},
+    "roughness": {"type": "number", "minimum": 0, "maximum": 1},
+    "emissive": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "emissiveStrength": {"type": "number"},
+    "normalScale": {"type": "number"},
+    "occlusionStrength": {"type": "number", "minimum": 0, "maximum": 1},
+    "alphaCutoff": {"type": "number", "minimum": 0, "maximum": 1},
+    "diffusionProfile": {"type": "string"},
+    "maskMapPacked": {"type": "boolean", "default": true},
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["clearCoat", "transmission", "ior", "iridescence", "anisotropy", "emissiveStrength", "subsurface"]
+      }
+    },
+    "clearCoat": {"type": "number", "minimum": 0, "maximum": 1},
+    "clearCoatRoughness": {"type": "number", "minimum": 0, "maximum": 1},
+    "clearCoatNormalScale": {"type": "number"},
+    "transmission": {"type": "number", "minimum": 0, "maximum": 1},
+    "thickness": {"type": "number"},
+    "ior": {"type": "number", "exclusiveMinimum": 0},
+    "iridescence": {"type": "number", "minimum": 0, "maximum": 1},
+    "iridescenceIor": {"type": "number"},
+    "iridescenceThickness": {"type": "number"},
+    "anisotropy": {"type": "number"},
+    "anisotropyRotation": {"type": "number"},
+    "subsurfaceMask": {"type": "number", "minimum": 0, "maximum": 1},
+    "textures": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baseColor": {"$ref": "#/$defs/texture"},
+        "metallicRoughness": {"$ref": "#/$defs/texture"},
+        "normal": {"$ref": "#/$defs/texture"},
+        "occlusion": {"$ref": "#/$defs/texture"},
+        "emissive": {"$ref": "#/$defs/texture"}
+      }
+    },
+    "variants": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z0-9_.-]{1,64}$"},
+      "additionalProperties": {"$ref": "#/$defs/variant"}
+    }
+  },
+  "$defs": {
+    "texture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "uvSet": {"type": "integer", "minimum": 0, "maximum": 15, "default": 0},
+        "variant": {"type": "string"},
+        "wrapS": {"type": "string", "enum": ["clamp", "repeat", "mirror"], "default": "clamp"},
+        "wrapT": {"type": "string", "enum": ["clamp", "repeat", "mirror"], "default": "clamp"},
+        "minFilter": {"type": "string", "enum": ["linear", "nearest"], "default": "linear"},
+        "magFilter": {"type": "string", "enum": ["linear", "nearest"], "default": "linear"},
+        "mipFilter": {"type": "string", "enum": ["linear", "nearest"], "default": "linear"}
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "type": {"type": "string", "enum": ["lit", "unlit"]},
+        "alphaMode": {"type": "string", "enum": ["opaque", "mask", "blend"]},
+        "doubleSided": {"type": "boolean"},
+        "renderQueue": {"type": "integer"},
+        "baseColor": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+        "metallic": {"type": "number", "minimum": 0, "maximum": 1},
+        "roughness": {"type": "number", "minimum": 0, "maximum": 1},
+        "emissive": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "emissiveStrength": {"type": "number"},
+        "normalScale": {"type": "number"},
+        "occlusionStrength": {"type": "number", "minimum": 0, "maximum": 1},
+        "alphaCutoff": {"type": "number", "minimum": 0, "maximum": 1},
+        "textures": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseColor": {"$ref": "#/$defs/texture"},
+            "metallicRoughness": {"$ref": "#/$defs/texture"},
+            "normal": {"$ref": "#/$defs/texture"},
+            "occlusion": {"$ref": "#/$defs/texture"},
+            "emissive": {"$ref": "#/$defs/texture"}
+          }
+        }
+      }
+    }
+  }
+}

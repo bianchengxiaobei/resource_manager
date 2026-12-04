@@ -63,6 +63,30 @@ template <> struct ComponentCodec<SpriteMaskComponent> {
     static Result<SpriteMaskComponent> Decode(std::span<const std::byte> payload);
 };
 
+template <> struct ComponentCodec<PlanarLightComponent> {
+    static constexpr ComponentTypeId type_id = kPlanarLightComponentType;
+    static constexpr std::string_view type_name = "PlanarLightComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const PlanarLightComponent& value);
+    static Result<PlanarLightComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<PlanarShadowCasterComponent> {
+    static constexpr ComponentTypeId type_id = kPlanarShadowCasterComponentType;
+    static constexpr std::string_view type_name = "PlanarShadowCasterComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const PlanarShadowCasterComponent& value);
+    static Result<PlanarShadowCasterComponent> Decode(std::span<const std::byte> payload);
+};
+
+template <> struct ComponentCodec<PlanarLightSettingsComponent> {
+    static constexpr ComponentTypeId type_id = kPlanarLightSettingsComponentType;
+    static constexpr std::string_view type_name = "PlanarLightSettingsComponent";
+    static constexpr std::uint32_t schema_version = kStandardComponentSchemaVersion;
+    static Result<std::vector<std::byte>> Encode(const PlanarLightSettingsComponent& value);
+    static Result<PlanarLightSettingsComponent> Decode(std::span<const std::byte> payload);
+};
+
 template <> struct ComponentCodec<AnimationPlayerComponent> {
     static constexpr ComponentTypeId type_id = kAnimationPlayerComponentType;
     static constexpr std::string_view type_name = "AnimationPlayerComponent";

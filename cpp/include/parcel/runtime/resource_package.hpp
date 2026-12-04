@@ -139,6 +139,10 @@ class ResourcePackage final {
     [[nodiscard]] std::shared_ptr<FileSystemHost> Host() const noexcept;
 
     [[nodiscard]] core::Result<void> ReloadManifest();
+    // Rebuilds the loose cooked asset GUID index for EditorSimulate packages.
+    // ReloadManifest() only reloads manifest.bytes; callers that need newly
+    // added/removed GUID files should call this before ReloadManifest().
+    [[nodiscard]] core::Result<void> RescanSimulateAssets();
     [[nodiscard]] core::Result<void> LoadManifest() { return ReloadManifest(); }
     [[nodiscard]] core::Result<void> PrefetchManifest();
     [[nodiscard]] core::Result<void> Prefetch() { return PrefetchManifest(); }

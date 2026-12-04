@@ -6,6 +6,14 @@ All notable changes are recorded here. The project follows a pre-1.0 format.
 
 ### Added
 
+- `RigidBody2DComponent` appends an optional `continuous` bool (Box2D bullet /
+  continuous collision). Older payloads decode it as false.
+- `SpriteAsset` v6 adds optional `physics_shapes`, a list of disconnected
+  normalized physics contours for multi-collider sprites. The serializer appends
+  one count plus point arrays after the skin payload and remains readable for
+  v1-v5 assets. `.sprite`/`.spritesheet` importers accept `physicsShapes`
+  (maximum 64 contours, 4096 points each) and mirror the first contour into the
+  legacy `physics_shape` field. Sprite importer versions are now v4/v6.
 - Scene component types 29-31 add `RigidBody2DComponent`,
   `Collider2DComponent` (Box/Circle/Capsule/Polygon/Edge/Sprite, points capped at
   256), and `Joint2DComponent` (Distance/Revolute/Prismatic/Weld/Wheel). Type 32

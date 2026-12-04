@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://parcel.local/schemas/parcel.spritesheet.schema.json",
   "title": "Parcel SpriteSheet Source",
-  "description": "Schema for a .spritesheet v7 source. Each sprite cooks to one SpriteAsset; atlas mode cooks page textures and remaps runtime rects; skin cooks a CPU deform lattice.",
+  "description": "Schema for a .spritesheet v8 source. Each sprite cooks to one SpriteAsset; atlas mode cooks page textures and remaps runtime rects; skin cooks a CPU deform lattice.",
   "type": "object",
   "additionalProperties": false,
   "required": ["texture", "sprites"],
   "properties": {
-    "version": {"type": "integer", "minimum": 1, "maximum": 7, "default": 7},
+    "version": {"type": "integer", "minimum": 1, "maximum": 8, "default": 8},
     "texture": {"type": "string", "minLength": 1},
     "pixelsPerUnit": {"type": "number", "exclusiveMinimum": 0, "default": 100},
     "atlas": {
@@ -127,7 +127,7 @@
           "physicsShape": {
             "type": "array",
             "maxItems": 4096,
-            "description": "Normalized sprite-local physics contour; at least three points are required when present.",
+            "description": "Legacy normalized sprite-local physics contour; at least three points are required when present.",
             "items": {
               "type": "array",
               "prefixItems": [
@@ -136,6 +136,24 @@
               ],
               "minItems": 2,
               "maxItems": 2
+            }
+          },
+          "physicsShapes": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Disconnected normalized sprite-local physics contours. When present this supersedes physicsShape.",
+            "items": {
+              "type": "array",
+              "maxItems": 4096,
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {"type": "number", "minimum": 0, "maximum": 1},
+                  {"type": "number", "minimum": 0, "maximum": 1}
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              }
             }
           },
           "bones": {

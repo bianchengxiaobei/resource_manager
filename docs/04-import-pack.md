@@ -42,6 +42,9 @@ Source Assets
 - `sourceHash + settingsHash + importerVersion + dependencyOutputHash` 决定是否重导。
 - 子资产 GUID 由 `sourceGuid + local_id` 派生，稳定；`.spritesheet` 子资产地址为
   `sourcePath#local_id`，与 entry 顺序无关。
+- `version=2` 追加 `defaultVariant` 与 `variants[]`；默认资产仍在顶层 `assets`，
+  非默认变体资产用 `logicalGuid` 指回默认资产，并拥有独立 `guid/settingsHash`。
+  v1 文件仍可读取；写回带变体的 meta 时升级为 v2。
 
 ## 3. ImportDB
 
@@ -49,6 +52,8 @@ Source Assets
 - 记录：source path、sourceGuid、asset guids、importer、settings hash、source hash、
   texture index hash、output hash、dependencies、last build time；当前 DB version 2。
 - 事务更新；失败不写入半成品。
+- 显式源导入合并旧 DB：未参与本次导入的 source 记录保留；失败 source 保留旧记录；
+  全量扫描才删除已不存在的 source 记录。
 - DB 可删除重建，meta 是权威。
 
 ## 4. Importer 接口
@@ -81,8 +86,8 @@ struct ImportResult {
 
 ### 4.1 .spritesheet v7
 
-JSON Schema：`schemas/parcel.spritesheet.schema.json`。当前 importer 为 v5，读取
-v1-v7 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一写 v7。
+JSON Schema：`schemas/parcel.spritesheet.schema.json`。当前 importer 为 v6，读取
+v1-v8 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一写 v8。
 
 ```json
 {
@@ -101,6 +106,10 @@ v1-v7 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一
       "border": [4, 4, 4, 4],
       "outline": [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
       "physicsShape": [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
+      "physicsShapes": [
+        [[0.1, 0.1], [0.45, 0.1], [0.45, 0.45]],
+        [[0.55, 0.55], [0.9, 0.55], [0.9, 0.9]]
+      ],
       "bones": [
         {"id": "root", "name": "Root", "position": [16, 24], "rotation": -90, "length": 12},
         {"id": "tip", "name": "Tip", "parent": "root", "position": [12, 0], "rotation": 20, "length": 8}
@@ -128,6 +137,8 @@ v1-v7 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一
 - `border` 为 `[left, bottom, right, top]` 像素值，左右/上下之和不能超过 rect。
 - entry 的 `outline`/`physicsShape` 为归一化 `[0,1]` 轮廓，最多 4096 点；
   `physicsShape` 为空时 runtime 回退到 sprite 矩形，非空时物理侧至少需要 3 点。
+  `physicsShapes` 可提供最多 64 条断开的碰撞轮廓，每条最多 4096 点；存在时
+  覆盖 `physicsShape`，并把它镜像为第一条轮廓。
 - `secondaryTextures` 只能位于 sheet 根部，最多 8 个，name 在 sheet 内唯一；
   `_MainTex` 为保留名，`_AlphaTex` 可作为唯一内置 alpha mask，texture 必须是同批导入的 texture 源。
   运行时 `_AlphaTex` 固定 slot 0，其 R 通道在 alpha clip 前乘到主纹理 alpha；
@@ -139,11 +150,12 @@ v1-v7 源文件；`version` 缺省按 v1 处理，保存由引擎编辑器统一
   `source_rect`/`atlas_page` 记录原 sheet 坐标，其中 `source_texture` 只是
   metadata，不作为运行时依赖。原 sheet texture 不再是 SpriteAsset 依赖。
   `bones` 为 per-sprite 骨骼层级（最多 256，position/length 为 sprite 像素，
-  rotation 为顺时针角度）。importer v5 把 bones 和可选 `skin` cook 到
-  `SpriteAsset` v5；`skin.columns/rows` 各 1-16，`weights` 必须恰好有
-  `(columns+1)*(rows+1)` 项，按 top-left 行主序，每点 1-4 个同 sprite bone id
-  的正权重且总和为 1。无 `skin` 时 SpriteAsset 保持静态；`SpriteAsset` v1-v4
-  payload 继续可读，缺失新字段按空 bones/skin 处理。
+  rotation 为顺时针角度）。importer v6 把 bones、可选 `skin` 和
+  `physicsShapes` cook 到 `SpriteAsset` v6；`skin.columns/rows` 各 1-16，
+  `weights` 必须恰好有 `(columns+1)*(rows+1)` 项，按 top-left 行主序，每点
+  1-4 个同 sprite bone id 的正权重且总和为 1。无 `skin` 时 SpriteAsset 保持
+  静态；`SpriteAsset` v1-v5 payload 继续可读，缺失新字段按空 bones/skin/
+  physics_shapes 处理。
 - 子资产 GUID 由 `sourceGuid + role("spritesheet") + id` 派生；地址为
   `sourcePath#id`，重命名或重排 entry 不影响 GUID/地址。atlas page 使用
   `role("atlas") + atlas_page:<index>` 派生 GUID，作为 sheet 的 TextureAsset
@@ -393,10 +405,13 @@ parcel_pack \
 ### 16.1 `.parcelmeta`
 
 - `<source>.parcelmeta`，JSON Schema：`schemas/parcel.meta.schema.json`。
-- 字段：`version/sourceGuid/importer/importerVersion/sourceHash/settingsHash/settings/assets/dependencies`。
+- 字段：`version/sourceGuid/importer/importerVersion/sourceHash/settingsHash/settings/assets/dependencies`；
+  v2 追加 `defaultVariant/variants[]`，变体资产含 `logicalGuid`。
 - `sourceHash` 为源文件 SHA-256；若存在同名 `.parcel.json`，与 sidecar hash 组合后写入，
   保证 sidecar 修改会触发重导。
 - `assets[]` 包含 `guid/type/role/localId`；`localId` 是子资产稳定派生键。
+- v1/v2 均可读；带 `variants[]` 写回时升级到 v2。`default` 变体仍在顶层 assets，
+  非默认变体有独立 settings/settingsHash/assets/dependencies。
 - 源码 GUID：`SHA-256("parcel.source.v1:" + project-relative-path)[0..15]`；
   子资产 GUID：`SHA-256("parcel.sub.v1:" + sourceGuid + role + localId)[0..15]`；
   首次写入 meta 后以 meta 为权威。
@@ -409,7 +424,8 @@ parcel_pack \
 - DB 按 source path 稳定排序；写临时文件后原子 rename。
 - 增量条件：sourceHash + settingsHash + importerVersion + texture index hash（FBX/glTF）+
   所有 output 文件存在且 hash 匹配 + dependency output hash 匹配；否则重导。
-- 失败源不写入 DB；成功源统一提交。DB 可删除重建，meta 是权威。
+- 显式源导入先合并旧 DB，未触及记录保留；失败源保留旧记录，不写入新记录；
+  全量扫描删除已不存在的 source。成功源统一提交，DB 可删除重建，meta 是权威。
 
 ### 16.3 `parcel_import`
 
@@ -517,7 +533,10 @@ cmake --preset windows-debug -DPARCEL_ASSIMP_ROOT=E:/Learn/assimp
 - `forceSubAssetGrouping=true`（默认）时，同源资产强制进入同一个 Bundle；组内显式
   `bundle` 必须一致。组名默认取源路径父目录，全部为 Shader 时使用 `shaders`。
 - Raw 资产不能与同源其它资产组包；构建返回 `InvalidArgument`。
-- `sourcePath` 写入 `build_report.json`；没有 meta 映射的资产行为不变。
+- 非默认变体地址追加 `#v=<variant>`（子资产为 `#v=<variant>#<localId>`），同源变体
+  共享 Bundle；pack 检查地址唯一。
+- `sourcePath`、`logicalGuid`、`variant` 写入 `build_report.json`；没有 meta 映射的
+  资产行为不变。
 - 非法/不可读 `.parcelmeta` 记录 warning 并跳过；重复 GUID 或同一源组路径冲突会失败。
 
 ### 17.4 输出

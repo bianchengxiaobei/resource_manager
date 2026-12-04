@@ -13,14 +13,24 @@
 namespace parcel::import {
 
 inline constexpr std::uint32_t kAssetMetaVersion = 1;
+inline constexpr std::uint32_t kAssetMetaVersionV2 = 2;
 
 struct MetaAsset {
     core::AssetGuid guid;
+    core::AssetGuid logical_guid;
     std::string type;
     std::string role;
     std::string local_id;
 
     friend bool operator==(const MetaAsset&, const MetaAsset&) = default;
+};
+
+struct MetaVariant {
+    std::string name;
+    assets::JsonValue settings;
+    core::Hash256 settings_hash;
+    std::vector<MetaAsset> assets;
+    std::vector<core::AssetGuid> dependencies;
 };
 
 struct AssetMeta {
@@ -30,9 +40,11 @@ struct AssetMeta {
     std::uint32_t importer_version = 1;
     core::Hash256 source_hash;
     core::Hash256 settings_hash;
+    std::string default_variant = "default";
     assets::JsonValue settings;
     std::vector<MetaAsset> assets;
     std::vector<core::AssetGuid> dependencies;
+    std::vector<MetaVariant> variants;
 };
 
 [[nodiscard]] core::Result<AssetMeta> ParseAssetMeta(std::string_view text);

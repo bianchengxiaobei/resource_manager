@@ -1,4 +1,4 @@
-#include <catch_amalgamated.hpp>
+﻿#include <catch_amalgamated.hpp>
 
 #include "parcel/scene/component_codec.hpp"
 #include "parcel/scene/scene_data.hpp"
@@ -194,8 +194,8 @@ TEST_CASE("standard component codecs round-trip") {
     collision_settings.convex = true;
     collision_settings.walkable = true;
     CheckComponentRoundTrip(collision_settings);
-    CHECK(StandardComponentRegistry().Find(
-              parcel::scene::kMeshCollisionSettingsComponentType) != nullptr);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kMeshCollisionSettingsComponentType) !=
+          nullptr);
     parcel::scene::CompoundColliderComponent compound;
     compound.parts.resize(4);
     compound.parts[0].shape = parcel::scene::CompoundPartShape::Box;
@@ -211,10 +211,8 @@ TEST_CASE("standard component codecs round-trip") {
     compound.parts[3].shape = parcel::scene::CompoundPartShape::ConvexHull;
     compound.parts[3].center = {2.0f, 0.0f, 0.0f};
     compound.parts[3].size = {1.0f, 1.0f, 1.0f};
-    compound.parts[3].vertices = {{-0.5f, -0.5f, -0.5f},
-                                  {0.5f, -0.5f, -0.5f},
-                                  {0.0f, 0.5f, -0.5f},
-                                  {0.0f, 0.0f, 0.5f}};
+    compound.parts[3].vertices = {
+        {-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f}, {0.0f, 0.5f, -0.5f}, {0.0f, 0.0f, 0.5f}};
     compound.revision = 7;
     compound.trigger = true;
     compound.friction = 0.25f;
@@ -222,8 +220,8 @@ TEST_CASE("standard component codecs round-trip") {
     compound.layer = 3;
     compound.mask = 0x00ffU;
     CheckComponentRoundTrip(compound);
-    CHECK(StandardComponentRegistry().Find(
-              parcel::scene::kCompoundColliderComponentType) != nullptr);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kCompoundColliderComponentType) !=
+          nullptr);
     CheckComponentRoundTrip(parcel::scene::CharacterControllerComponent{});
     parcel::scene::JointComponent joint;
     joint.connected = SceneEntityId{2};
@@ -263,8 +261,7 @@ TEST_CASE("standard component codecs round-trip") {
     vehicle.differential_torque_split = 0.45f;
     vehicle.anti_roll_bar_stiffness = 1800.0f;
     CheckComponentRoundTrip(vehicle);
-    CHECK(StandardComponentRegistry().Find(parcel::scene::kWheeledVehicleComponentType) !=
-          nullptr);
+    CHECK(StandardComponentRegistry().Find(parcel::scene::kWheeledVehicleComponentType) != nullptr);
     parcel::scene::RagdollComponent ragdoll;
     ragdoll.bones.resize(2);
     ragdoll.bones[0].entity = SceneEntityId{20};
@@ -286,6 +283,153 @@ TEST_CASE("standard component codecs round-trip") {
     script.properties.properties.push_back(
         {"speed", parcel::scene::PropertyType::Float, false, 0, 3.5f});
     CheckComponentRoundTrip(script);
+}
+
+TEST_CASE("planar light components round-trip") {
+    parcel::scene::PlanarLightComponent light;
+    light.shape = parcel::scene::PlanarLightShape::Freeform;
+    light.color = {0.2f, 0.4f, 0.6f, 0.8f};
+    light.intensity = 2.5f;
+    light.falloff_intensity = 0.35f;
+    light.falloff_distance = 1.75f;
+    light.point_inner_radius = 0.25f;
+    light.point_outer_radius = 4.5f;
+    light.point_inner_angle = 30.0f;
+    light.point_outer_angle = 120.0f;
+    light.shape_path = {{-1.0f, -2.0f}, {3.0f, -2.0f}, {0.0f, 4.0f}};
+    light.cookie = Guid('a');
+    light.blend_style = 2;
+    light.light_order = 7;
+    light.overlap_operation = parcel::scene::PlanarLightOverlapOperation::AlphaBlend;
+    light.use_normal_map = true;
+    light.normal_map_distance = 6.0f;
+    light.shadows_enabled = false;
+    light.shadow_intensity = 0.8f;
+    light.shadow_softness = 0.2f;
+    light.shadow_softness_falloff = 0.6f;
+    light.volumetric_enabled = true;
+    light.volume_intensity = 0.45f;
+    light.volumetric_shadows = true;
+    light.shadow_volume_intensity = 0.9f;
+    light.target_sorting_layers = {1, -1, 42};
+    light.light_layer_mask = 0x00ffU;
+    light.enabled = false;
+    CheckComponentRoundTrip(light);
+
+    parcel::scene::PlanarShadowCasterComponent caster;
+    caster.sprite = Guid('b');
+    caster.shape_path = {{0.0f, 0.0f}, {2.0f, 0.0f}, {2.0f, 3.0f}, {0.0f, 3.0f}};
+    caster.alpha_cutoff = 0.25f;
+    caster.casts_shadows = false;
+    caster.self_shadows = true;
+    caster.target_sorting_layers = {4, 9};
+    caster.light_layer_mask = 0x0101U;
+    caster.enabled = false;
+    CheckComponentRoundTrip(caster);
+
+    parcel::scene::PlanarLightSettingsComponent settings;
+    settings.styles[0].enabled = false;
+    settings.styles[1].blend_mode = parcel::scene::PlanarLightBlendMode::Subtractive;
+    settings.styles[2].mask_channel = parcel::scene::PlanarLightMaskChannel::OneMinusG;
+    settings.styles[3] = {true, parcel::scene::PlanarLightBlendMode::Multiply,
+                          parcel::scene::PlanarLightMaskChannel::A};
+    CheckComponentRoundTrip(settings);
+
+    const auto& registry = StandardComponentRegistry();
+    const auto* lightInfo = registry.Find(parcel::scene::kPlanarLightComponentType);
+    const auto* casterInfo = registry.Find(parcel::scene::kPlanarShadowCasterComponentType);
+    const auto* settingsInfo = registry.Find(parcel::scene::kPlanarLightSettingsComponentType);
+    REQUIRE(lightInfo != nullptr);
+    REQUIRE(casterInfo != nullptr);
+    REQUIRE(settingsInfo != nullptr);
+    CHECK(lightInfo->id == 33);
+    CHECK(casterInfo->id == 34);
+    CHECK(settingsInfo->id == 35);
+    CHECK(lightInfo->schema_version == 1);
+    CHECK(casterInfo->schema_version == 1);
+    CHECK(settingsInfo->schema_version == 1);
+}
+
+TEST_CASE("planar light codec rejects excessive shape and sorting layers") {
+    parcel::scene::PlanarLightComponent light;
+    light.shape_path.assign(parcel::scene::kMaxPlanarShapePoints + 1, parcel::Vec2{});
+    CHECK_FALSE(ComponentCodec<parcel::scene::PlanarLightComponent>::Encode(light));
+
+    light.shape_path.clear();
+    light.target_sorting_layers.assign(parcel::scene::kMaxPlanarTargetSortingLayers + 1, 0);
+    CHECK_FALSE(ComponentCodec<parcel::scene::PlanarLightComponent>::Encode(light));
+
+    parcel::scene::PlanarShadowCasterComponent caster;
+    caster.shape_path.assign(parcel::scene::kMaxPlanarShapePoints + 1, parcel::Vec2{});
+    CHECK_FALSE(ComponentCodec<parcel::scene::PlanarShadowCasterComponent>::Encode(caster));
+
+    const auto encoded = ComponentCodec<parcel::scene::PlanarLightComponent>::Encode({});
+    REQUIRE(encoded);
+    std::vector<std::byte> payload = encoded.Value();
+    payload[0] = std::byte{0};
+    CHECK_FALSE(ComponentCodec<parcel::scene::PlanarLightComponent>::Decode(payload));
+}
+
+TEST_CASE("planar light references include cookie and caster sprite") {
+    SceneData scene = MakeScene();
+    parcel::scene::PlanarLightComponent light;
+    light.cookie = Guid('c');
+    AddComponent(scene, {2}, light);
+    parcel::scene::PlanarShadowCasterComponent caster;
+    caster.sprite = Guid('d');
+    AddComponent(scene, {2}, caster);
+
+    std::vector<AssetGuid> references;
+    REQUIRE(parcel::scene::CollectSceneReferences(scene, StandardComponentRegistry(), references));
+    CHECK(std::find(references.begin(), references.end(), Guid('c')) != references.end());
+    CHECK(std::find(references.begin(), references.end(), Guid('d')) != references.end());
+
+    const auto encoded = parcel::scene::EncodeScene(scene, StandardComponentRegistry());
+    REQUIRE(encoded);
+    const auto decoded = parcel::scene::DecodeScene(encoded.Value(), StandardComponentRegistry());
+    REQUIRE(decoded);
+    CHECK(decoded.Value().FindComponent(parcel::scene::kPlanarLightComponentType) != nullptr);
+    CHECK(decoded.Value().FindComponent(parcel::scene::kPlanarShadowCasterComponentType) !=
+          nullptr);
+}
+
+TEST_CASE("sprite renderer v3 round-trips lit and normal map strength") {
+    parcel::scene::SpriteRendererComponent sprite;
+    sprite.sprite = Guid('a');
+    sprite.size = {2.0f, 3.0f};
+    sprite.mask_interaction = parcel::scene::SpriteMaskInteraction::VisibleOutside;
+    sprite.lit = false;
+    sprite.normal_map_strength = 0.35f;
+    CheckComponentRoundTrip(sprite);
+}
+
+TEST_CASE("sprite renderer decodes v2 extension without planar fields") {
+    parcel::serialize::BinaryWriter writer;
+    REQUIRE(writer.WriteGuid128(Guid('a')));
+    REQUIRE(parcel::serialize::WriteVec4(writer, {1.0f, 1.0f, 1.0f, 1.0f}));
+    REQUIRE(writer.WriteBool(false));
+    REQUIRE(writer.WriteBool(false));
+    REQUIRE(writer.WriteBool(false));
+    REQUIRE(writer.WriteF32(0.5f));
+    REQUIRE(writer.WriteI32(0));
+    REQUIRE(writer.WriteI32(0));
+    REQUIRE(writer.WriteI32(0));
+    REQUIRE(writer.WriteU16(0xffffU));
+    REQUIRE(writer.WriteBool(false));
+    REQUIRE(writer.WriteBool(false));
+    REQUIRE(writer.WriteU32(0x32525053U));
+    REQUIRE(writer.WriteU32(2U));
+    REQUIRE(parcel::serialize::WriteVec2(writer, {2.0f, 3.0f}));
+    REQUIRE(writer.WriteU8(0));
+    REQUIRE(writer.WriteU8(0));
+    REQUIRE(writer.WriteU8(0));
+    REQUIRE(writer.WriteU8(2));
+    const auto decoded =
+        ComponentCodec<parcel::scene::SpriteRendererComponent>::Decode(writer.Release());
+    REQUIRE(decoded);
+    CHECK(decoded.Value().lit);
+    CHECK(decoded.Value().normal_map_strength == Catch::Approx(1.0f));
+    CHECK(decoded.Value().mask_interaction == parcel::scene::SpriteMaskInteraction::VisibleOutside);
 }
 
 TEST_CASE("compound collider codec rejects excessive parts") {
@@ -311,8 +455,7 @@ TEST_CASE("wheeled vehicle codec reads legacy payload without tuning fields") {
     REQUIRE(writer.WriteF32(300.0f));
     const std::vector<std::byte> legacy = writer.Release();
 
-    const auto decoded =
-        ComponentCodec<parcel::scene::WheeledVehicleComponent>::Decode(legacy);
+    const auto decoded = ComponentCodec<parcel::scene::WheeledVehicleComponent>::Decode(legacy);
     REQUIRE(decoded);
     const auto& vehicle = decoded.Value();
     REQUIRE(vehicle.wheels.size() == 1);
@@ -464,8 +607,7 @@ TEST_CASE("AI component codecs and references round-trip") {
 
     const auto encoded = parcel::scene::EncodeScene(scene, StandardComponentRegistry());
     REQUIRE(encoded);
-    const auto decoded =
-        parcel::scene::DecodeScene(encoded.Value(), StandardComponentRegistry());
+    const auto decoded = parcel::scene::DecodeScene(encoded.Value(), StandardComponentRegistry());
     REQUIRE(decoded);
     CHECK(decoded.Value().FindComponent(parcel::scene::kNavAgentComponentType) != nullptr);
     CHECK(decoded.Value().FindComponent(parcel::scene::kNavMeshVolumeComponentType) != nullptr);
@@ -481,6 +623,7 @@ TEST_CASE("2d physics components roundtrip") {
     body.angular_damping = 0.2f;
     body.fixed_rotation = true;
     body.enabled = false;
+    body.continuous = true;
     CheckComponentRoundTrip(body);
 
     parcel::scene::Collider2DComponent collider;
